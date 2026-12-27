@@ -2,6 +2,12 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.2.1] - 2026-12-27
+
+### Agregado
+- Firma de lanzamiento permanente (`release` keystore) para garantizar actualizaciones directas encima de versiones anteriores sin desinstalar ni perder datos locales.
+- Workflow automático de GitHub Actions (`release.yml`) que compila, firma y publica `MicrofGastos.apk` en Releases al etiquetar una nueva versión (`v*`).
+
 ## [1.2.0] - 2026-12-27
 
 ### Agregado

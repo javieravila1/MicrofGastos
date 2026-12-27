@@ -9,7 +9,7 @@
 <br /><br />
 
 <a href="https://github.com/javieravila1/MicrofGastos/releases/latest">
-  <img src="https://img.shields.io/badge/Descargar_APK-v1.2.0-000000?style=for-the-badge&logo=android&logoColor=FFFFFF" alt="Descargar APK v1.2.0" />
+  <img src="https://img.shields.io/github/v/release/javieravila1/MicrofGastos?style=for-the-badge&label=Descargar_APK&color=000000&logo=android&logoColor=FFFFFF" alt="Descargar última versión APK" />
 </a>
 &nbsp;
 <a href="https://github.com/javieravila1/MicrofGastos/actions/workflows/ci.yml">
