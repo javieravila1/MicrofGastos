@@ -1,0 +1,28 @@
+# Changelog
+
+Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
+
+## [1.2.0] - 2026-12-27
+
+### Agregado
+- Segmentador multi-movimiento capaz de separar varios gastos e ingresos en una sola frase **sin comas ni puntuación**, tal como transcribe Android Speech-to-Text.
+- Silenciador nativo en Android (`MainActivity.kt` + `AndroidBeepSilencer`) para eliminar los pitidos fuertes del micrófono al iniciar y detener la escucha, reemplazados por vibración háptica sutil.
+- Soporte ampliado de transcripción en vivo (hasta 4 líneas, 45s de escucha, 4s de pausa).
+- Suite ampliada a **38 pruebas unitarias** cubriendo frases continuas reales con y sin comas.
+
+## [1.1.0] - 2026-12-27
+
+### Agregado
+- Manejo completo de **ingresos** por voz (salarios, pagos, deudas cobradas, devoluciones, ventas, regalos) y frases mixtas con gastos e ingresos juntos.
+- 6 categorías de ingreso (`Salario`, `Cobro`, `Trabajo`, `Ventas`, `Regalo`, `Otros ingresos`) con aprendizaje automático por palabra.
+- Migración segura de Drift SQLite (`schemaVersion 1 → 2`) sin pérdida de datos.
+- Nuevo informe creativo en **Estadísticas**: balance `Recibiste vs Gastaste`, barra de conservación/ahorro, tarjeta narrativa **Resumen rápido**, navegación entre periodos anteriores, gráfico comparativo dual y CSV con columna `Tipo` y `Flujo (COP)`.
+- Filtro `Todo / Gastos / Ingresos` en Historial y selector `Gasto / Ingreso` en el editor.
+
+## [1.0.0] - 2026-12-27
+
+### Agregado
+- Versión inicial de **MicrofGastos** para Android con diseño monocromático blanco y negro estilo Apple (`ThemeMode.system`).
+- Registro de gastos por voz en español de Colombia (`es_CO`) con intérprete local `RuleBasedExpenseParser` (montos en cifras y letras, `lucas`, `mil`, `millón`, fechas `hoy`/`ayer`/`antier`, 13 categorías y aprendizaje de correcciones).
+- Historial diario con subtotales, filtros, búsqueda, swipe para eliminar con Deshacer y edición.
+- Estadísticas semanales, mensuales y anuales con `fl_chart` y exportación completa a CSV.

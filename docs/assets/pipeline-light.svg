@@ -1,0 +1,41 @@
+<svg width="1200" height="190" viewBox="0 0 1200 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="190" rx="22" fill="#FFFFFF" stroke="#E5E5EA" stroke-width="1.5"/>
+
+  <!-- Step 1 -->
+  <rect x="32" y="44" width="196" height="102" rx="16" fill="#000000"/>
+  <text x="130" y="76" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'SF Mono', monospace" font-size="10" font-weight="600" letter-spacing="1.4">01 · CAPTURA</text>
+  <text x="130" y="102" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="700">Voz es_CO</text>
+  <text x="130" y="124" text-anchor="middle" fill="#A1A1A6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Silenciador nativo Android</text>
+
+  <path d="M238 95H264M264 95L257 88M264 95L257 102" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Step 2 -->
+  <rect x="274" y="44" width="212" height="102" rx="16" fill="#F5F5F7" stroke="#E5E5EA" stroke-width="1.2"/>
+  <text x="380" y="76" text-anchor="middle" fill="#6E6E73" font-family="-apple-system, BlinkMacSystemFont, 'SF Mono', monospace" font-size="10" font-weight="600" letter-spacing="1.4">02 · SEGMENTADOR</text>
+  <text x="380" y="102" text-anchor="middle" fill="#000000" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="700">Multi-movimiento</text>
+  <text x="380" y="124" text-anchor="middle" fill="#6E6E73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Sin comas · Gasto e Ingreso</text>
+
+  <path d="M496 95H522M522 95L515 88M522 95L515 102" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Step 3 -->
+  <rect x="532" y="44" width="204" height="102" rx="16" fill="#F5F5F7" stroke="#E5E5EA" stroke-width="1.2"/>
+  <text x="634" y="76" text-anchor="middle" fill="#6E6E73" font-family="-apple-system, BlinkMacSystemFont, 'SF Mono', monospace" font-size="10" font-weight="600" letter-spacing="1.4">03 · REGLAS + MEMORIA</text>
+  <text x="634" y="102" text-anchor="middle" fill="#000000" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="700">ExpenseParser</text>
+  <text x="634" y="124" text-anchor="middle" fill="#6E6E73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Aislado (intercambiable)</text>
+
+  <path d="M746 95H772M772 95L765 88M772 95L765 102" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Step 4 -->
+  <rect x="782" y="44" width="180" height="102" rx="16" fill="#F5F5F7" stroke="#E5E5EA" stroke-width="1.2"/>
+  <text x="872" y="76" text-anchor="middle" fill="#6E6E73" font-family="-apple-system, BlinkMacSystemFont, 'SF Mono', monospace" font-size="10" font-weight="600" letter-spacing="1.4">04 · DATOS</text>
+  <text x="872" y="102" text-anchor="middle" fill="#000000" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="700">Drift SQLite</text>
+  <text x="872" y="124" text-anchor="middle" fill="#6E6E73" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">100% local · CSV</text>
+
+  <path d="M972 95H998M998 95L991 88M998 95L991 102" stroke="#000000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Step 5 -->
+  <rect x="1008" y="44" width="160" height="102" rx="16" fill="#000000"/>
+  <text x="1088" y="76" text-anchor="middle" fill="#8E8E93" font-family="-apple-system, BlinkMacSystemFont, 'SF Mono', monospace" font-size="10" font-weight="600" letter-spacing="1.4">05 · ANÁLISIS</text>
+  <text x="1088" y="102" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="700">Informes</text>
+  <text x="1088" y="124" text-anchor="middle" fill="#A1A1A6" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Balance · fl_chart</text>
+</svg>
