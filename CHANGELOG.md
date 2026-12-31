@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.5.1] - 2026-12-31
+
+### Corregido y mejorado
+- **Reconexión automática del servicio bancario en Xiaomi/POCO (HyperOS):** el servicio `BankNotificationListenerService` ahora reporta estado real de conexión en vivo (`onListenerConnected`), solicita reconexión automática (`requestRebind`) tras actualizaciones del APK y escanea notificaciones bancarias recientes aún activas al reconectarse.
+- **Acceso directo a Inicio automático (Xiaomi/POCO):** nuevo diagnóstico real en **Cuenta y conexiones** con botones de un toque para reconectar el servicio o activar *Inicio automático en segundo plano*.
+- **Parser bancario colombiano ampliado:** corregido falso descarte en compras con *tarjeta de crédito*, soporte para Bre-B, Transfiya, `EXTRA_TEXT_LINES` y nuevas redacciones reales de Nequi, Nu, Bancolombia y Daviplata.
+
 ## [1.5.0] - 2026-12-31
 
 ### Agregado

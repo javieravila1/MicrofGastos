@@ -30,6 +30,30 @@ class BankNotificationBridge {
     }
   }
 
+  Future<bool> isListenerConnected() async {
+    if (!isSupported) return false;
+    try {
+      final connected = await _methodChannel.invokeMethod<bool>(
+        'isListenerConnected',
+      );
+      return connected ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestRebind({bool forceToggle = false}) async {
+    if (!isSupported) return false;
+    try {
+      final ok = await _methodChannel.invokeMethod<bool>('requestRebind', {
+        'forceToggle': forceToggle,
+      });
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> openNotificationAccessSettings() async {
     if (!isSupported) return;
     try {
@@ -41,6 +65,13 @@ class BankNotificationBridge {
     if (!isSupported) return;
     try {
       await _methodChannel.invokeMethod<void>('openAppDetailsSettings');
+    } catch (_) {}
+  }
+
+  Future<void> openAutostartSettings() async {
+    if (!isSupported) return;
+    try {
+      await _methodChannel.invokeMethod<void>('openAutostartSettings');
     } catch (_) {}
   }
 

@@ -210,6 +210,27 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
               ref.read(appLockProvider.notifier).suppressNextLock();
               ref.read(bankSyncProvider.notifier).openAppDetailsSettings();
             },
+            onOpenAutostartSettings: () {
+              HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).suppressNextLock();
+              ref.read(bankSyncProvider.notifier).openAutostartSettings();
+            },
+            onReconnectListener: () async {
+              HapticFeedback.mediumImpact();
+              final ok = await ref
+                  .read(bankSyncProvider.notifier)
+                  .reconnectListener();
+              if (!context.mounted) return;
+              final messenger = ScaffoldMessenger.of(context);
+              messenger.clearSnackBars();
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    ok ? 'Servicio bancario reconectado en vivo.' : 'Xiaomi/Android bloqueó el servicio. Activa "Inicio automático" para MicrofGastos.',
+                  ),
+                ),
+              );
+            },
           ),
 
           // 2. Bandeja de pendientes (solo visible si hay movimientos por aprobar).
@@ -721,11 +742,15 @@ class _StatusHeroCard extends StatelessWidget {
     required this.sync,
     required this.onOpenNotificationSettings,
     required this.onOpenAppDetails,
+    required this.onOpenAutostartSettings,
+    required this.onReconnectListener,
   });
 
   final BankSyncState sync;
   final VoidCallback onOpenNotificationSettings;
   final VoidCallback onOpenAppDetails;
+  final VoidCallback onOpenAutostartSettings;
+  final VoidCallback onReconnectListener;
 
   @override
   Widget build(BuildContext context) {
@@ -755,7 +780,7 @@ class _StatusHeroCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'CONECTADO · 100% LOCAL',
+                  'ESCUCHANDO EN VIVO · 100% LOCAL',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -783,6 +808,86 @@ class _StatusHeroCard extends StatelessWidget {
                 height: 1.38,
                 color: scheme.onPrimary.withValues(alpha: 0.84),
               ),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed: onOpenAutostartSettings,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: scheme.onPrimary,
+                side: BorderSide(
+                  color: scheme.onPrimary.withValues(alpha: 0.35),
+                ),
+                minimumSize: const Size(double.infinity, 40),
+                textStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              child: const Text('Inicio automático Xiaomi / POCO'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (sync.needsRebind) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: scheme.onSurface.withValues(alpha: 0.25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.sync_problem_rounded,
+                  size: 16,
+                  color: scheme.onSurface,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'SERVICIO PAUSADO POR EL SISTEMA',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Falta reactivar el servicio en segundo plano',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'El permiso está activo, pero Xiaomi / Android desconectó el servicio al actualizar la app. Activa "Inicio automático" para MicrofGastos y luego toca "Reconectar ahora".',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: onOpenAutostartSettings,
+              child: const Text('1. Activar Inicio automático (Xiaomi/POCO)'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: onReconnectListener,
+              child: const Text('2. Reconectar servicio ahora'),
             ),
           ],
         ),

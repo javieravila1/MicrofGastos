@@ -234,7 +234,7 @@ void main() {
         RawBankNotification(
           packageName: 'com.nu.production',
           title: 'Compra aprobada',
-          body: 'Compraste \$16.800 en Uber con tu tarjeta Nu',
+          body: 'Compraste \$16.800 en Uber con tu tarjeta de crédito Nu',
           timestamp: ts,
         ),
       );
@@ -244,6 +244,25 @@ void main() {
       expect(res.type, MovementType.expense);
       expect(res.amount, 16800);
       expect(res.category, ExpenseCategory.transporte);
+    });
+
+    test('Nequi: redacciones reales Bre-B / envío / transferencia exitosa', () {
+      final r1 = parser.parse(
+        nequi(
+          '¡Transferencia exitosa!',
+          'Hiciste un envío de \$32.000 a Laura Diaz por Bre-B',
+        ),
+      );
+      expect(r1.isAccepted, isTrue);
+      expect(r1.type, MovementType.expense);
+      expect(r1.amount, 32000);
+
+      final r2 = parser.parse(
+        nequi('¡Te llegó plata!', 'Aceptaste \$15.000 de Camilo por Transfiya'),
+      );
+      expect(r2.isAccepted, isTrue);
+      expect(r2.type, MovementType.income);
+      expect(r2.amount, 15000);
     });
 
     test('Lulo Bank: abono recibido', () {

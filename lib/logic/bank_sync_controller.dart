@@ -14,6 +14,7 @@ class BankSyncState {
   const BankSyncState({
     this.initialized = false,
     this.hasPermission = false,
+    this.isListenerConnected = false,
     this.captureEnabled = true,
     this.mode = BankCaptureMode.automatic,
     this.enabledBanks = const {BankConnector.nequi},
@@ -22,6 +23,7 @@ class BankSyncState {
 
   final bool initialized;
   final bool hasPermission;
+  final bool isListenerConnected;
   final bool captureEnabled;
   final BankCaptureMode mode;
   final Set<BankConnector> enabledBanks;
@@ -30,11 +32,22 @@ class BankSyncState {
   final List<ExpenseItem> recentlyCaptured;
 
   bool get isActivelyListening =>
-      hasPermission && captureEnabled && enabledBanks.isNotEmpty;
+      hasPermission &&
+      isListenerConnected &&
+      captureEnabled &&
+      enabledBanks.isNotEmpty;
+
+  /// El usuario dio permiso, pero Android/HyperOS tiene el servicio desconectado.
+  bool get needsRebind =>
+      hasPermission &&
+      !isListenerConnected &&
+      captureEnabled &&
+      enabledBanks.isNotEmpty;
 
   BankSyncState copyWith({
     bool? initialized,
     bool? hasPermission,
+    bool? isListenerConnected,
     bool? captureEnabled,
     BankCaptureMode? mode,
     Set<BankConnector>? enabledBanks,
@@ -43,6 +56,7 @@ class BankSyncState {
     return BankSyncState(
       initialized: initialized ?? this.initialized,
       hasPermission: hasPermission ?? this.hasPermission,
+      isListenerConnected: isListenerConnected ?? this.isListenerConnected,
       captureEnabled: captureEnabled ?? this.captureEnabled,
       mode: mode ?? this.mode,
       enabledBanks: enabledBanks ?? this.enabledBanks,
@@ -92,10 +106,18 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     final mode = BankCaptureMode.fromStorageKey(modeRaw);
     final enabledBanks = _decodeBanks(banksRaw);
     final hasPermission = await _bridge.isNotificationAccessGranted();
+    var isConnected = await _bridge.isListenerConnected();
+
+    if (hasPermission && !isConnected) {
+      await _bridge.requestRebind(forceToggle: false);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      isConnected = await _bridge.isListenerConnected();
+    }
 
     state = BankSyncState(
       initialized: true,
       hasPermission: hasPermission,
+      isListenerConnected: isConnected,
       captureEnabled: captureEnabled,
       mode: mode,
       enabledBanks: enabledBanks,
@@ -113,15 +135,42 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     await drainNativeQueue();
   }
 
-  /// Refresca el estado del permiso de Android y procesa la cola pendiente
-  /// (ideal al volver desde Ajustes o al reanudar la app).
+  /// Refresca el estado real del permiso y la conexión viva del servicio,
+  /// solicitando reconexión automática si Xiaomi/Android lo desconectó.
   Future<void> refreshAndSync() async {
     final granted = await _bridge.isNotificationAccessGranted();
-    if (granted != state.hasPermission) {
-      state = state.copyWith(hasPermission: granted);
+    var connected = await _bridge.isListenerConnected();
+
+    if (granted && !connected) {
+      await _bridge.requestRebind(forceToggle: false);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      connected = await _bridge.isListenerConnected();
+    }
+
+    if (granted != state.hasPermission ||
+        connected != state.isListenerConnected) {
+      state = state.copyWith(
+        hasPermission: granted,
+        isListenerConnected: connected,
+      );
     }
     await _syncNativeConfig();
     await drainNativeQueue();
+  }
+
+  /// Fuerza la reconexión del NotificationListenerService (útil en HyperOS/MIUI).
+  Future<bool> reconnectListener() async {
+    await _bridge.requestRebind(forceToggle: true);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    final granted = await _bridge.isNotificationAccessGranted();
+    final connected = await _bridge.isListenerConnected();
+    state = state.copyWith(
+      hasPermission: granted,
+      isListenerConnected: connected,
+    );
+    await _syncNativeConfig();
+    await drainNativeQueue();
+    return connected;
   }
 
   Future<void> setCaptureEnabled(bool enabled) async {
@@ -157,6 +206,8 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
       _bridge.openNotificationAccessSettings();
 
   Future<void> openAppDetailsSettings() => _bridge.openAppDetailsSettings();
+
+  Future<void> openAutostartSettings() => _bridge.openAutostartSettings();
 
   void dismissRecentlyCaptured() {
     if (state.recentlyCaptured.isNotEmpty) {

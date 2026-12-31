@@ -3,12 +3,14 @@ package com.microfgastos.microfgastos
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -59,12 +61,24 @@ class MainActivity : FlutterFragmentActivity() {
                     "isNotificationAccessGranted" -> {
                         result.success(isNotificationListenerEnabled())
                     }
+                    "isListenerConnected" -> {
+                        result.success(BankNotificationListenerService.isConnected)
+                    }
+                    "requestRebind" -> {
+                        val forceToggle = call.argument<Boolean>("forceToggle") ?: false
+                        val triggered = requestNotificationListenerRebind(forceToggle)
+                        result.success(triggered)
+                    }
                     "openNotificationAccessSettings" -> {
                         openNotificationListenerSettings()
                         result.success(null)
                     }
                     "openAppDetailsSettings" -> {
                         openAppDetailsSettings()
+                        result.success(null)
+                    }
+                    "openAutostartSettings" -> {
+                        openAutostartSettings()
                         result.success(null)
                     }
                     "syncConfig" -> {
@@ -233,6 +247,80 @@ class MainActivity : FlutterFragmentActivity() {
             startActivity(intent)
         } catch (_: Throwable) {
             // Ignorar si no hay handler de ajustes.
+        }
+    }
+
+    /**
+     * Abre la pantalla de "Inicio automático en segundo plano" en Xiaomi / POCO / HyperOS
+     * (y otros OEMs), con fallback automático a Detalles de la app.
+     */
+    private fun openAutostartSettings() {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            ),
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity"
+                )
+            ).putExtra("extra_pkgname", packageName),
+        )
+
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                    startActivity(intent)
+                    return
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        openAppDetailsSettings()
+    }
+
+    /**
+     * Solicita a Android reconectar el NotificationListenerService después de una
+     * actualización del APK o una pausa del sistema (muy común en Xiaomi HyperOS).
+     */
+    private fun requestNotificationListenerRebind(forceToggle: Boolean): Boolean {
+        if (!isNotificationListenerEnabled()) return false
+        val component = ComponentName(
+            applicationContext,
+            BankNotificationListenerService::class.java
+        )
+        return try {
+            if (forceToggle) {
+                val pm = applicationContext.packageManager
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                NotificationListenerService.requestRebind(component)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isNotificationListenerEnabled() && !BankNotificationListenerService.isConnected) {
+            requestNotificationListenerRebind(forceToggle = false)
         }
     }
 
