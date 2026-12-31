@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../data/expense_repository.dart';
 import '../../logic/app_lock_controller.dart';
@@ -227,6 +228,27 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
                 SnackBar(
                   content: Text(
                     ok ? 'Servicio bancario reconectado en vivo.' : 'Xiaomi/Android bloqueó el servicio. Activa "Inicio automático" para MicrofGastos.',
+                  ),
+                ),
+              );
+            },
+          ),
+
+          const SizedBox(height: 12),
+          _NequiReceiptTipCard(
+            onRequestQuickAlerts: () async {
+              HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).suppressNextLock();
+              final status = await Permission.notification.request();
+              if (!context.mounted) return;
+              final messenger = ScaffoldMessenger.of(context);
+              messenger.clearSnackBars();
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    status.isGranted
+                        ? 'Avisos rápidos activados para envíos Nequi sin monto.'
+                        : 'Puedes activar las notificaciones de MicrofGastos en Ajustes de la app.',
                   ),
                 ),
               );
@@ -1487,6 +1509,73 @@ class _GoogleBackupSectionState extends State<_GoogleBackupSection> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _NequiReceiptTipCard extends StatelessWidget {
+  const _NequiReceiptTipCard({required this.onRequestQuickAlerts});
+
+  final VoidCallback onRequestQuickAlerts;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.receipt_long_rounded,
+                size: 18,
+                color: scheme.onSurface,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Envíos en Nequi (comprobante en 1 toque)',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Nequi no incluye el monto en su notificación de envío. Al terminar un envío, toca "Compartir → MicrofGastos" en el comprobante para leer monto y persona automáticamente (sin internet).',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: onRequestQuickAlerts,
+            icon: const Icon(Icons.notifications_active_outlined, size: 17),
+            label: const Text(
+              'Activar aviso rápido cuando Nequi omita el monto',
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(double.infinity, 40),
+              textStyle: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );

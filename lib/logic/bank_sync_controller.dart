@@ -161,7 +161,7 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
   /// Fuerza la reconexión del NotificationListenerService (útil en HyperOS/MIUI).
   Future<bool> reconnectListener() async {
     await _bridge.requestRebind(forceToggle: true);
-    await Future<void>.delayed(const Duration(milliseconds: 700));
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
     final granted = await _bridge.isNotificationAccessGranted();
     final connected = await _bridge.isListenerConnected();
     state = state.copyWith(
@@ -213,6 +213,14 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     if (state.recentlyCaptured.isNotEmpty) {
       state = state.copyWith(recentlyCaptured: const []);
     }
+  }
+
+  /// Muestra un movimiento recién capturado (ej. comprobante compartido desde Nequi)
+  /// en la tarjeta de confirmación de Inicio con opciones Deshacer y Editar.
+  void notifyCapturedItem(ExpenseItem item) {
+    state = state.copyWith(
+      recentlyCaptured: [item, ...state.recentlyCaptured].take(5).toList(),
+    );
   }
 
   Future<void> undoRecentlyCaptured() async {

@@ -17,6 +17,7 @@ Future<ExpenseItem?> showExpenseEditorSheet(
   ExpenseItem? existing,
   String? initialDescription,
   MovementType initialType = MovementType.expense,
+  MovementSource initialSource = MovementSource.manual,
 }) {
   return showModalBottomSheet<ExpenseItem>(
     context: context,
@@ -27,6 +28,7 @@ Future<ExpenseItem?> showExpenseEditorSheet(
       existing: existing,
       initialDescription: initialDescription,
       initialType: initialType,
+      initialSource: initialSource,
     ),
   );
 }
@@ -36,11 +38,13 @@ class _ExpenseEditorSheet extends ConsumerStatefulWidget {
     this.existing,
     this.initialDescription,
     required this.initialType,
+    required this.initialSource,
   });
 
   final ExpenseItem? existing;
   final String? initialDescription;
   final MovementType initialType;
+  final MovementSource initialSource;
 
   @override
   ConsumerState<_ExpenseEditorSheet> createState() =>
@@ -187,7 +191,7 @@ class _ExpenseEditorSheetState extends ConsumerState<_ExpenseEditorSheet> {
           description: finalDescription,
           category: effectiveCategory,
           type: _type,
-          source: MovementSource.manual,
+          source: widget.initialSource,
           date: _date,
         ),
       );

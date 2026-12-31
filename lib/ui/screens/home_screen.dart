@@ -7,6 +7,7 @@ import '../../logic/bank_sync_controller.dart';
 import '../../logic/formatters.dart';
 import '../../logic/google_backup_controller.dart';
 import '../../logic/providers.dart';
+import '../../logic/receipt_share_controller.dart';
 import '../../logic/voice_controller.dart';
 import '../theme.dart';
 import '../widgets/expense_editor_sheet.dart';
@@ -33,10 +34,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     );
-    // Inicializar sincronización bancaria y respaldo Google al arrancar la app.
+    // Inicializar sincronización bancaria, respaldo Google y comprobantes compartidos.
     Future.microtask(() {
       ref.read(bankSyncProvider);
       ref.read(googleBackupProvider);
+      ref.read(receiptShareProvider);
     });
   }
 
@@ -83,8 +85,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ).push(MaterialPageRoute<void>(builder: (_) => const ConnectionsScreen()));
   }
 
+  Future<void> _openQuickBankEntry(QuickBankEntryRequest request) async {
+    if (!mounted) return;
+    if (request.helperMessage != null) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(request.helperMessage!),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+    final saved = await showExpenseEditorSheet(
+      context,
+      initialDescription: request.description,
+      initialType: request.type,
+      initialSource: request.source,
+    );
+    if (saved != null) {
+      ref.read(bankSyncProvider.notifier).notifyCapturedItem(saved);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<ReceiptShareState>(receiptShareProvider, (prev, next) {
+      final quick = next.pendingQuickEntry;
+      if (quick != null && quick.id != prev?.pendingQuickEntry?.id) {
+        ref.read(receiptShareProvider.notifier).consumeQuickEntry();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _openQuickBankEntry(quick);
+        });
+      }
+      final msg = next.feedbackMessage;
+      if (msg != null && msg != prev?.feedbackMessage && mounted) {
+        ref.read(receiptShareProvider.notifier).clearFeedback();
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.clearSnackBars();
+        messenger.showSnackBar(
+          SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+        );
+      }
+    });
+
     final summary = ref.watch(homeSummaryProvider);
     final voice = ref.watch(voiceCaptureProvider);
     final bankSync = ref.watch(bankSyncProvider);

@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.6.0] - 2026-12-31
+
+### Agregado
+- **Compartir comprobante de Nequi/bancos → MicrofGastos (OCR 100% offline con ML Kit):** al terminar un envío en Nequi, toca **Compartir → MicrofGastos** sobre la imagen del comprobante y la app extrae automáticamente monto, destinatario, banco, fecha y categoría sin internet.
+- **Aviso rápido cuando Nequi oculta el valor:** si Nequi envía *"Tu plata llegó con éxito · Envío exitoso"* sin incluir el monto en pesos, MicrofGastos lanza un aviso instantáneo para anotar el valor en un toque.
+- **Reconexión robusta en Android 16 / HyperOS:** pausa de 400 ms al reiniciar el `NotificationListenerService` para evitar que PackageManager fusione el toggle.
+- Suite ampliada a **71 pruebas unitarias**.
+
 ## [1.5.1] - 2026-12-31
 
 ### Corregido y mejorado

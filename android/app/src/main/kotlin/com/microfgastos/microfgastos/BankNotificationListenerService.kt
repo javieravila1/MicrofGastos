@@ -1,11 +1,21 @@
 package com.microfgastos.microfgastos
 
+import android.Manifest
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import java.text.Normalizer
 
 /**
  * Servicio nativo del sistema Android que escucha ÚNICAMENTE notificaciones
@@ -19,6 +29,8 @@ class BankNotificationListenerService : NotificationListenerService() {
     companion object {
         private const val TAG = "MicrofGastosBank"
         private const val ACTIVE_SCAN_WINDOW_MS = 30 * 60 * 1000L
+        private const val QUICK_CHANNEL_ID = "microfgastos_quick_capture"
+        private const val QUICK_NOTIF_ID = 4109
 
         @Volatile
         var isConnected: Boolean = false
@@ -27,6 +39,17 @@ class BankNotificationListenerService : NotificationListenerService() {
         @Volatile
         var lastConnectedAtMs: Long = 0L
             private set
+
+        @Volatile
+        private var lastQuickPromptAtMs: Long = 0L
+
+        fun cancelQuickPromptNotification(context: Context) {
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.cancel(QUICK_NOTIF_ID)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun onListenerConnected() {
@@ -133,5 +156,103 @@ class BankNotificationListenerService : NotificationListenerService() {
         )
 
         LiveBankEventBus.notifyNewEvent(event)
+
+        // Si Nequi envía confirmación de envío sin monto ("Tu plata llegó con éxito · Envío exitoso"),
+        // ofrecer toque rápido para anotar o compartir el comprobante.
+        maybeShowNoAmountQuickPrompt(ctx, pkg, "$title $body")
+    }
+
+    private fun maybeShowNoAmountQuickPrompt(context: Context, pkg: String, rawText: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastQuickPromptAtMs < 15_000L) return
+
+        val normalized = Normalizer.normalize(rawText, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
+
+        // Si ya trae un monto numérico en pesos, el parser lo registra automático sin pedir nada.
+        val hasAmount = Regex("(?:\\$|cop)\\s*\\d|\\b\\d{1,3}(?:\\.\\d{3})+\\b|\\b\\d+\\s*pesos\\b")
+            .containsMatchIn(normalized)
+        if (hasAmount) return
+
+        val isOutgoingWithoutAmount =
+            normalized.contains("envio exitoso") ||
+                normalized.contains("tu plata llego con exito") ||
+                normalized.contains("ya esta en el nequi destino") ||
+                normalized.contains("transferencia exitosa") ||
+                normalized.contains("pago exitoso")
+        val isIncomingWithoutAmount =
+            normalized.contains("te llego plata") ||
+                normalized.contains("recibiste plata") ||
+                normalized.contains("llego plata")
+
+        if (!isOutgoingWithoutAmount && !isIncomingWithoutAmount) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val bankId = when {
+            pkg.contains("nequi", ignoreCase = true) -> "nequi"
+            pkg.contains("bancolombia", ignoreCase = true) || pkg.contains("todo1", ignoreCase = true) -> "bancolombia"
+            pkg.contains("daviplata", ignoreCase = true) -> "daviplata"
+            pkg.contains("nu.production", ignoreCase = true) -> "nu"
+            pkg.contains("lulo", ignoreCase = true) -> "lulo"
+            else -> "nequi"
+        }
+        val bankLabel = when (bankId) {
+            "bancolombia" -> "Bancolombia"
+            "daviplata" -> "Daviplata"
+            "nu" -> "Nu"
+            "lulo" -> "Lulo"
+            else -> "Nequi"
+        }
+        val movementType = if (isIncomingWithoutAmount && !isOutgoingWithoutAmount) "income" else "expense"
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                QUICK_CHANNEL_ID,
+                "Registro rápido bancario",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Avisa cuando Nequi confirma un envío sin incluir el monto para anotarlo en un toque"
+            }
+            nm.createNotificationChannel(channel)
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_QUICK_BANK_ID, bankId)
+            putExtra(MainActivity.EXTRA_QUICK_BANK_TYPE, movementType)
+        }
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        val pendingIntent = PendingIntent.getActivity(context, QUICK_NOTIF_ID, openIntent, pendingFlags)
+
+        val notifTitle = if (movementType == "income") {
+            "Ingreso en $bankLabel detectado"
+        } else {
+            "Envío en $bankLabel detectado"
+        }
+        val notifBody = "Nequi no incluyó el valor. Toca para anotar el monto o comparte el comprobante."
+
+        val notif = NotificationCompat.Builder(context, QUICK_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(notifTitle)
+            .setContentText(notifBody)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notifBody))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        nm.notify(QUICK_NOTIF_ID, notif)
+        lastQuickPromptAtMs = now
+        Log.i(TAG, "Posted quick-capture prompt for $bankId ($movementType)")
     }
 }

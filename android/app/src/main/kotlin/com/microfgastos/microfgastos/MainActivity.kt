@@ -7,13 +7,18 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.util.Log
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -21,11 +26,17 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
+        private const val TAG = "MicrofGastosMain"
         private const val AUDIO_CHANNEL = "com.microfgastos/audio"
         private const val BANK_CHANNEL = "com.microfgastos/bank_notifications"
         private const val BANK_EVENT_CHANNEL = "com.microfgastos/bank_notifications_events"
         private const val BIOMETRICS_CHANNEL = "com.microfgastos/biometrics"
+        private const val RECEIPT_CHANNEL = "com.microfgastos/receipt_share"
+        private const val RECEIPT_EVENT_CHANNEL = "com.microfgastos/receipt_share_events"
         private const val SAFETY_RESTORE_MS = 50_000L
+
+        const val EXTRA_QUICK_BANK_ID = "extra_quick_bank_id"
+        const val EXTRA_QUICK_BANK_TYPE = "extra_quick_bank_type"
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -33,6 +44,19 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingRestoreRunnable: Runnable? = null
     private var safetyRestoreRunnable: Runnable? = null
     private var authInProgress = false
+    private var receiptEventSink: EventChannel.EventSink? = null
+    private val pendingReceiptPayloads = ArrayDeque<Map<String, Any>>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -124,6 +148,149 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // 5. Canal para comprobantes compartidos (imagen OCR o texto) y toque rápido de Nequi.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, RECEIPT_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "consumePendingPayloads" -> {
+                        val items = mutableListOf<Map<String, Any>>()
+                        while (pendingReceiptPayloads.isNotEmpty()) {
+                            items.add(pendingReceiptPayloads.removeFirst())
+                        }
+                        result.success(items)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, RECEIPT_EVENT_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    receiptEventSink = events
+                    flushPendingReceiptPayloads()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    receiptEventSink = null
+                }
+            })
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        if (incoming == null) return
+
+        // A. Toque en notificación rápida "Envío en Nequi detectado" (sin monto en push).
+        val quickBankId = incoming.getStringExtra(EXTRA_QUICK_BANK_ID)
+        if (!quickBankId.isNullOrBlank()) {
+            val quickType = incoming.getStringExtra(EXTRA_QUICK_BANK_TYPE) ?: "expense"
+            incoming.removeExtra(EXTRA_QUICK_BANK_ID)
+            incoming.removeExtra(EXTRA_QUICK_BANK_TYPE)
+            BankNotificationListenerService.cancelQuickPromptNotification(applicationContext)
+            emitReceiptPayload(
+                mapOf(
+                    "kind" to "quick_prompt",
+                    "bankId" to quickBankId,
+                    "type" to quickType,
+                )
+            )
+            return
+        }
+
+        // B. Comprobante compartido desde Nequi / banco / Galería (ACTION_SEND).
+        if (incoming.action != Intent.ACTION_SEND) return
+        val mime = incoming.type ?: return
+
+        if (mime.startsWith("image/")) {
+            val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                incoming.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            incoming.action = Intent.ACTION_MAIN
+            if (uri != null) {
+                BankNotificationListenerService.cancelQuickPromptNotification(applicationContext)
+                extractTextFromSharedImage(uri)
+            }
+        } else if (mime == "text/plain") {
+            val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            incoming.action = Intent.ACTION_MAIN
+            if (sharedText.isNotEmpty()) {
+                BankNotificationListenerService.cancelQuickPromptNotification(applicationContext)
+                emitReceiptPayload(
+                    mapOf(
+                        "kind" to "receipt_text",
+                        "text" to sharedText,
+                    )
+                )
+            }
+        }
+    }
+
+    private fun extractTextFromSharedImage(uri: Uri) {
+        try {
+            val image = InputImage.fromFilePath(applicationContext, uri)
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(image)
+                .addOnSuccessListener { visionText ->
+                    val raw = visionText.text.trim()
+                    Log.i(TAG, "OCR extracted ${raw.length} chars from shared receipt")
+                    emitReceiptPayload(
+                        mapOf(
+                            "kind" to "receipt_text",
+                            "text" to raw,
+                        )
+                    )
+                    recognizer.close()
+                }
+                .addOnFailureListener { err ->
+                    Log.w(TAG, "OCR failed on shared image: ${err.message}")
+                    emitReceiptPayload(
+                        mapOf(
+                            "kind" to "receipt_error",
+                            "message" to "No se pudo leer el texto de la imagen del comprobante.",
+                        )
+                    )
+                    recognizer.close()
+                }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Could not load shared image URI: ${e.message}")
+            emitReceiptPayload(
+                mapOf(
+                    "kind" to "receipt_error",
+                    "message" to "No se pudo abrir la imagen compartida.",
+                )
+            )
+        }
+    }
+
+    private fun emitReceiptPayload(payload: Map<String, Any>) {
+        mainHandler.post {
+            val sink = receiptEventSink
+            if (sink != null) {
+                try {
+                    sink.success(payload)
+                } catch (_: Throwable) {
+                    pendingReceiptPayloads.addLast(payload)
+                }
+            } else {
+                pendingReceiptPayloads.addLast(payload)
+            }
+        }
+    }
+
+    private fun flushPendingReceiptPayloads() {
+        val sink = receiptEventSink ?: return
+        while (pendingReceiptPayloads.isNotEmpty()) {
+            val next = pendingReceiptPayloads.removeFirst()
+            try {
+                sink.success(next)
+            } catch (_: Throwable) {
+                pendingReceiptPayloads.addFirst(next)
+                break
+            }
+        }
     }
 
     private fun allowedAuthenticators(): Int {
@@ -302,13 +469,20 @@ class MainActivity : FlutterFragmentActivity() {
                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     PackageManager.DONT_KILL_APP
                 )
-                pm.setComponentEnabledSetting(
-                    component,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-                )
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                mainHandler.postDelayed({
+                    try {
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            NotificationListenerService.requestRebind(component)
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }, 400L)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 NotificationListenerService.requestRebind(component)
             }
             true
