@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:microfgastos/data/csv_exporter.dart';
 import 'package:microfgastos/data/expense_repository.dart';
+import 'package:microfgastos/logic/bank_connectors.dart';
 import 'package:microfgastos/logic/categories.dart';
 import 'package:microfgastos/logic/stats_calculator.dart';
 
@@ -17,6 +18,7 @@ void main() {
     ExpenseCategory cat,
     DateTime date, {
     MovementType type = MovementType.expense,
+    MovementSource source = MovementSource.voice,
   }) {
     return ExpenseItem(
       id: id,
@@ -24,6 +26,7 @@ void main() {
       description: desc,
       category: cat,
       type: type,
+      source: source,
       date: date,
       createdAt: date,
     );
@@ -176,8 +179,8 @@ void main() {
     });
   });
 
-  group('Exportación CSV con gastos e ingresos', () {
-    test('genera CSV UTF-8 con Tipo, Monto y Flujo firmado', () {
+  group('Exportación CSV con gastos, ingresos y origen', () {
+    test('genera CSV UTF-8 con Tipo, Origen, Monto y Flujo firmado', () {
       const exporter = CsvExportService();
       final csv = exporter.buildCsv([
         item(
@@ -190,26 +193,27 @@ void main() {
         item(
           2,
           50000,
-          'plata que me debían',
+          'Juan Perez',
           ExpenseCategory.cobro,
           DateTime(2026, 12, 26),
           type: MovementType.income,
+          source: MovementSource.nequi,
         ),
       ]);
 
       expect(
         csv.startsWith(
-          '\uFEFFFecha,Tipo,Descripción,Categoría,Monto (COP),Flujo (COP)',
+          '\uFEFFFecha,Tipo,Descripción,Categoría,Origen,Monto (COP),Flujo (COP)',
         ),
         isTrue,
       );
       expect(
         csv,
-        contains('2026-12-27,Gasto,"pan, con queso",Comida,1600,-1600'),
+        contains('2026-12-27,Gasto,"pan, con queso",Comida,Voz,1600,-1600'),
       );
       expect(
         csv,
-        contains('2026-12-26,Ingreso,plata que me debían,Cobro,50000,50000'),
+        contains('2026-12-26,Ingreso,Juan Perez,Cobro,Nequi,50000,50000'),
       );
     });
   });

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/expense_repository.dart';
+import '../../logic/bank_connectors.dart';
 import '../../logic/categories.dart';
 import '../../logic/formatters.dart';
 import '../../logic/providers.dart';
@@ -172,6 +173,7 @@ class _ExpenseEditorSheetState extends ConsumerState<_ExpenseEditorSheet> {
         description: finalDescription,
         category: effectiveCategory,
         type: _type,
+        status: MovementStatus.confirmed,
         date: _date,
       );
       final categoryChanged =
@@ -185,6 +187,7 @@ class _ExpenseEditorSheetState extends ConsumerState<_ExpenseEditorSheet> {
           description: finalDescription,
           category: effectiveCategory,
           type: _type,
+          source: MovementSource.manual,
           date: _date,
         ),
       );

@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/expense_repository.dart';
+import '../../logic/bank_sync_controller.dart';
 import '../../logic/formatters.dart';
 import '../../logic/providers.dart';
 import '../../logic/voice_controller.dart';
 import '../theme.dart';
 import '../widgets/expense_editor_sheet.dart';
+import 'connections_screen.dart';
 import 'history_screen.dart';
 import 'stats_screen.dart';
 
@@ -19,22 +21,33 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _pulseController;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     );
+    // Inicializar sincronización bancaria local al arrancar la app.
+    Future.microtask(() => ref.read(bankSyncProvider));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pulseController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(bankSyncProvider.notifier).refreshAndSync();
+    }
   }
 
   Future<void> _openManualEntry({String? initialDescription}) async {
@@ -51,6 +64,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final updated = await showExpenseEditorSheet(context, existing: item);
     if (updated != null) {
       ref.read(voiceCaptureProvider.notifier).updateSavedExpenseInView(updated);
+      ref.read(bankSyncProvider.notifier).updateCapturedItemInView(updated);
     }
   }
 
@@ -59,10 +73,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         .push(MaterialPageRoute<void>(builder: (_) => const StatsScreen()));
   }
 
+  void _openConnections() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const ConnectionsScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final summary = ref.watch(homeSummaryProvider);
     final voice = ref.watch(voiceCaptureProvider);
+    final bankSync = ref.watch(bankSyncProvider);
+    final pendingBank = ref.watch(pendingExpensesProvider).value ?? const [];
     final scheme = Theme.of(context).colorScheme;
 
     if (voice.isListening && !_pulseController.isAnimating) {
@@ -75,11 +97,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           child: Column(
             children: [
-              // 1. Arriba: total gastado hoy + señal silenciosa de lo recibido hoy / balance del mes.
-              const SizedBox(height: 14),
+              // Barra superior ultra discreta con acceso a Conexiones bancarias.
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  _BankStatusPill(
+                    active: bankSync.isActivelyListening,
+                    pendingCount: pendingBank.length,
+                    onTap: _openConnections,
+                  ),
+                ],
+              ),
+
+              // 1. Arriba: total gastado hoy + señal silenciosa del mes.
+              const SizedBox(height: 6),
               Text(
                 'Hoy',
                 style: TextStyle(
@@ -160,10 +194,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
 
-              // 3. Confirmación breve o aviso con respaldo manual.
+              // 3. Confirmación breve (voz, aviso o captura automática bancaria).
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
-                child: _buildFeedbackBanner(context, voice),
+                child: _buildFeedbackBanner(
+                  context,
+                  voice: voice,
+                  bankSync: bankSync,
+                  pendingCount: pendingBank.length,
+                ),
               ),
 
               const SizedBox(height: 20),
@@ -246,156 +285,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  Widget _buildFeedbackBanner(BuildContext context, VoiceCaptureState voice) {
+  Widget _buildFeedbackBanner(
+    BuildContext context, {
+    required VoiceCaptureState voice,
+    required BankSyncState bankSync,
+    required int pendingCount,
+  }) {
     final scheme = Theme.of(context).colorScheme;
 
     if (voice.phase == VoicePhase.saved && voice.savedExpenses.isNotEmpty) {
-      final items = voice.savedExpenses;
-      final isMultiple = items.length > 1;
-      final first = items.first;
-
-      return Container(
-        key: ValueKey('saved_${items.map((e) => e.id).join("_")}'),
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(18),
+      return _SavedItemsCard(
+        key: ValueKey(
+          'saved_${voice.savedExpenses.map((e) => e.id).join("_")}',
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!isMultiple)
-              Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: first.isIncome
-                          ? scheme.primary
-                          : scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      first.category.icon,
-                      size: 15,
-                      color: first.isIncome
-                          ? scheme.onPrimary
-                          : scheme.onSurface,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${first.isIncome ? formatCopSigned(first.amount) : formatCop(first.amount)} · ${first.description} · ${first.category.label}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                        fontFeatures: tabularFigures,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            else ...[
-              Text(
-                '${items.length} registros guardados',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 160),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: items
-                        .map(
-                          (item) => InkWell(
-                            onTap: () => _editSavedExpense(item),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 22,
-                                    height: 22,
-                                    decoration: BoxDecoration(
-                                      color: item.isIncome
-                                          ? scheme.primary
-                                          : scheme.surfaceContainerHigh,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Icon(
-                                      item.category.icon,
-                                      size: 13,
-                                      color: item.isIncome
-                                          ? scheme.onPrimary
-                                          : scheme.onSurface,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      '${item.isIncome ? formatCopSigned(item.amount) : formatCop(item.amount)} · ${item.description} · ${item.category.label}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                        fontFeatures: tabularFigures,
-                                        color: scheme.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    ref.read(voiceCaptureProvider.notifier).undoLastSaved();
-                  },
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: scheme.onSurfaceVariant,
-                  ),
-                  child: const Text('Deshacer'),
-                ),
-                const SizedBox(width: 4),
-                TextButton(
-                  onPressed: () => _editSavedExpense(first),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: scheme.onSurface,
-                  ),
-                  child: const Text('Editar'),
-                ),
-              ],
-            ),
-          ],
-        ),
+        headerLabel: voice.savedExpenses.length > 1
+            ? '${voice.savedExpenses.length} registros guardados'
+            : null,
+        items: voice.savedExpenses,
+        onUndo: () {
+          HapticFeedback.lightImpact();
+          ref.read(voiceCaptureProvider.notifier).undoLastSaved();
+        },
+        onEdit: _editSavedExpense,
       );
     }
 
@@ -467,7 +378,308 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       );
     }
 
+    // Mostrar aviso breve si se capturaron movimientos automáticamente de Nequi/bancos.
+    if (bankSync.recentlyCaptured.isNotEmpty) {
+      final first = bankSync.recentlyCaptured.first;
+      return _SavedItemsCard(
+        key: ValueKey(
+          'bank_${bankSync.recentlyCaptured.map((e) => e.id).join("_")}',
+        ),
+        headerLabel: bankSync.recentlyCaptured.length == 1
+            ? 'Capturado automáticamente · ${first.source.label}'
+            : '${bankSync.recentlyCaptured.length} capturados automáticamente',
+        items: bankSync.recentlyCaptured,
+        onUndo: () {
+          HapticFeedback.lightImpact();
+          ref.read(bankSyncProvider.notifier).undoRecentlyCaptured();
+        },
+        onEdit: _editSavedExpense,
+        onDismiss: () {
+          ref.read(bankSyncProvider.notifier).dismissRecentlyCaptured();
+        },
+      );
+    }
+
+    if (pendingCount > 0) {
+      return GestureDetector(
+        key: ValueKey('pending_$pendingCount'),
+        onTap: _openConnections,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainer,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.notifications_active_outlined,
+                size: 18,
+                color: scheme.onSurface,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  pendingCount == 1
+                      ? '1 movimiento bancario por confirmar'
+                      : '$pendingCount movimientos bancarios por confirmar',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                'Revisar',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return const SizedBox(key: ValueKey('empty_banner'), height: 0);
+  }
+}
+
+class _BankStatusPill extends StatelessWidget {
+  const _BankStatusPill({
+    required this.active,
+    required this.pendingCount,
+    required this.onTap,
+  });
+
+  final bool active;
+  final int pendingCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active ? scheme.primary : Colors.transparent,
+                border: active
+                    ? null
+                    : Border.all(color: scheme.onSurfaceVariant, width: 1.4),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              pendingCount > 0 ? 'Bancos · $pendingCount' : 'Bancos',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+                color: active ? scheme.onSurface : scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SavedItemsCard extends StatelessWidget {
+  const _SavedItemsCard({
+    super.key,
+    required this.items,
+    required this.onUndo,
+    required this.onEdit,
+    this.headerLabel,
+    this.onDismiss,
+  });
+
+  final String? headerLabel;
+  final List<ExpenseItem> items;
+  final VoidCallback onUndo;
+  final ValueChanged<ExpenseItem> onEdit;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isMultiple = items.length > 1;
+    final first = items.first;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (headerLabel != null) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    headerLabel!,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                if (onDismiss != null)
+                  GestureDetector(
+                    onTap: onDismiss,
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 16,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (!isMultiple)
+            Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: first.isIncome
+                        ? scheme.primary
+                        : scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    first.category.icon,
+                    size: 15,
+                    color: first.isIncome ? scheme.onPrimary : scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${first.isIncome ? formatCopSigned(first.amount) : formatCop(first.amount)} · ${first.description} · ${first.category.label}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      fontFeatures: tabularFigures,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: items
+                      .map(
+                        (item) => InkWell(
+                          onTap: () => onEdit(item),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 22,
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    color: item.isIncome
+                                        ? scheme.primary
+                                        : scheme.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Icon(
+                                    item.category.icon,
+                                    size: 13,
+                                    color: item.isIncome
+                                        ? scheme.onPrimary
+                                        : scheme.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${item.isIncome ? formatCopSigned(item.amount) : formatCop(item.amount)} · ${item.description} · ${item.category.label}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      fontFeatures: tabularFigures,
+                                      color: scheme.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ),
+            ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: onUndo,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: scheme.onSurfaceVariant,
+                ),
+                child: const Text('Deshacer'),
+              ),
+              const SizedBox(width: 4),
+              TextButton(
+                onPressed: () => onEdit(first),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: scheme.onSurface,
+                ),
+                child: const Text('Editar'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

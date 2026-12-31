@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.3.0] - 2026-12-31
+
+### Agregado
+- **Captura automática de Nequi y bancos colombianos (`NotificationListenerService` nativo en Kotlin):** detecta transferencias recibidas, envíos, pagos QR, tarjeta Nequi, PSE y retiros incluso con la app cerrada, 100% local y sin pedir claves bancarias.
+- **Conectores configurables:** **Nequi** activo por defecto + switches opcionales para **Bancolombia**, **Daviplata**, **Nu Colombia** y **Lulo Bank**.
+- **Motor anti-ruido y deduplicación (`BankNotificationParser`):** descarta promociones, ofertas de crédito, códigos OTP y rechazos; genera huella `SHA-256` única para evitar registros duplicados y aprovecha tu memoria aprendida de categorías.
+- **Pantalla `Conexiones` (estilo Ajustes minimalista):** estado en vivo, asistente para *Configuración restringida* en Android 13–16, selector *Automático* vs *Revisar antes*, bandeja de confirmación opcional, **probador en vivo** con notificaciones reales y bitácora diagnóstica.
+- **Migración segura Drift `v2 → v3`** (`source`, `externalHash`, `status`, `app_preferences`, `bank_capture_logs`), etiqueta de origen en Historial y columna `Origen` en CSV.
+- Suite ampliada a **59 pruebas unitarias**.
+
 ## [1.2.1] - 2026-12-27
 
 ### Agregado

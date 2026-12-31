@@ -10,18 +10,21 @@ class CsvExportService {
   const CsvExportService();
 
   /// Genera el contenido CSV completo con BOM UTF-8 (compatible directo con
-  /// Excel y Google Sheets), incluyendo gastos, ingresos y flujo neto con signo.
+  /// Excel y Google Sheets), incluyendo gastos, ingresos, origen y flujo neto.
   String buildCsv(List<ExpenseItem> expenses) {
     final buffer = StringBuffer('\uFEFF');
-    buffer.writeln('Fecha,Tipo,Descripción,Categoría,Monto (COP),Flujo (COP)');
+    buffer.writeln(
+      'Fecha,Tipo,Descripción,Categoría,Origen,Monto (COP),Flujo (COP)',
+    );
 
     for (final item in expenses) {
       final date = formatIsoDate(item.date);
       final type = item.type.label;
       final description = _escape(item.description);
       final category = _escape(item.category.label);
+      final source = _escape(item.source.label);
       buffer.writeln(
-        '$date,$type,$description,$category,${item.amount},${item.signedAmount}',
+        '$date,$type,$description,$category,$source,${item.amount},${item.signedAmount}',
       );
     }
     return buffer.toString();

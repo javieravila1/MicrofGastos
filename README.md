@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/github/actions/workflow/status/javieravila1/MicrofGastos/ci.yml?branch=main&style=for-the-badge&label=CI&color=1C1C1E&logo=githubactions&logoColor=FFFFFF" alt="Estado de CI" />
 </a>
 &nbsp;
-<img src="https://img.shields.io/badge/Pruebas-38%20passing-1C1C1E?style=for-the-badge&logo=dart&logoColor=FFFFFF" alt="38 pruebas unitarias" />
+<img src="https://img.shields.io/badge/Pruebas-59%20passing-1C1C1E?style=for-the-badge&logo=dart&logoColor=FFFFFF" alt="59 pruebas unitarias" />
 &nbsp;
 <img src="https://img.shields.io/badge/100%25_Local-Sin_Backend-1C1C1E?style=for-the-badge&logo=sqlite&logoColor=FFFFFF" alt="100% Local" />
 
@@ -66,7 +66,8 @@ El motor local de interpretación entiende pesos colombianos sin decimales (`$1.
 | *"me pagaron 50000 que me debían compré un pan de 2000 y eché 10000 de gasolina"* | **1 Ingreso** (`+$50.000` `Cobro`) + **2 Gastos** (`$2.000` `Comida`, `$10.000` `Gasolina`) |
 
 - **Sin falsos positivos:** si no detecta un monto válido, no guarda nada y ofrece repetir o escribir manualmente.
-- **Memoria personal:** si corriges la categoría de una palabra (gasto o ingreso), la recuerda en SQLite para futuras frases.
+- **Memoria personal:** si corriges la categoría de una palabra (gasto o ingreso), la recuerda en SQLite para futuras frases y transferencias bancarias.
+- **Captura automática de Nequi y bancos (100% local):** escucha nativamente notificaciones de **Nequi** (y opcionalmente **Bancolombia**, **Daviplata**, **Nu** y **Lulo**) en segundo plano mediante `NotificationListenerService`, filtra promociones/OTP/rechazos, deduplica con huella `SHA-256` y registra el ingreso o gasto sin pedir jamás contraseñas bancarias.
 - **Micrófono silencioso en Android:** silencia nativamente los pitidos fuertes del `SpeechRecognizer` de Android al abrir y cerrar el micrófono, reemplazándolos por vibración háptica sutil.
 
 <br />
@@ -119,11 +120,11 @@ Diseño simple por capas (`data`, `logic`, `ui`) con el intérprete aislado detr
 
 ```text
 lib/
-├── data/       Drift SQLite (schema v2 con migración), repositorio y exportador CSV UTF-8
-├── logic/      ExpenseParser (reglas + segmentador sin comas), categorías, Riverpod, voz y estadísticas
-└── ui/         Tema monocromático claro/oscuro, pantallas Home / Historial / Estadísticas y editor
+├── data/       Drift SQLite (schema v3 con migración), repositorio y exportador CSV UTF-8
+├── logic/      ExpenseParser (voz sin comas), BankNotificationParser (Nequi/bancos), Riverpod y estadísticas
+└── ui/         Tema monocromático claro/oscuro, Home, Historial, Estadísticas, Conexiones y editor
 android/
-└── ...         Silenciador nativo de pitidos de SpeechRecognizer (MainActivity.kt) e icono adaptativo
+└── ...         BankNotificationListenerService, cola offline persistente y silenciador nativo (Kotlin)
 ```
 
 Más detalle técnico en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

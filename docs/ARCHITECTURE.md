@@ -48,7 +48,19 @@ Para cambiar el motor local por un LLM o clasificador on-device, basta con reemp
 - Antes de invocar `SpeechToText.listen()`, silencia con `flag = 0` (sin UI de volumen) únicamente los canales activos donde `SpeechRecognizer` reproduce sus pitidos (`STREAM_MUSIC`, `STREAM_NOTIFICATION`, `STREAM_SYSTEM`, tolerando restricciones de *No Molestar*).
 - Al terminar el dictado (o inmediatamente en `onPause()` / `onDestroy()` / timeout de seguridad), restaura el estado original de cada canal.
 
+## Captura automática de Nequi y bancos (100% local)
+
+Para detectar transferencias y pagos sin pedir credenciales bancarias ni usar servidores externos, la app combina dos capas:
+
+1. **Servicio nativo Kotlin (`BankNotificationListenerService.kt` + `PendingBankEventStore.kt`):**
+   - Escucha en segundo plano únicamente los paquetes bancarios autorizados por el usuario (`com.nequi.MobileApp` por defecto; opcionales Bancolombia, Daviplata, Nu y Lulo).
+   - Ignora notificaciones agrupadas (`FLAG_GROUP_SUMMARY`) o persistentes (`FLAG_ONGOING_EVENT`), extrae `EXTRA_BIG_TEXT` completo y guarda cada evento en una cola local atómica (`SharedPreferences`) incluso con Flutter cerrado.
+2. **Intérprete bancario en Dart (`BankNotificationParser`):**
+   - Descarta promociones, préstamos preaprobados, códigos OTP y rechazos mediante lista negra.
+   - Exige verbo explícito de transacción completada para clasificar `Ingreso` vs `Gasto`, extrae contraparte/comercio, aplica categorías + aprendizaje del usuario y genera una huella `SHA-256` única (`externalHash`) en ventanas de 2 minutos para impedir duplicados.
+
 ## Persistencia y migraciones
 
 - `schemaVersion = 1`: tabla `expenses` y tabla `category_overrides`.
-- `schemaVersion = 2`: migración no destructiva (`m.addColumn(expenses, expenses.type)`) con valor por defecto `'expense'` para conservar todos los registros previos al actualizar el APK.
+- `schemaVersion = 2`: migración no destructiva (`m.addColumn(expenses, expenses.type)`) con valor por defecto `'expense'`.
+- `schemaVersion = 3`: migración no destructiva agregando `source`, `externalHash` y `status` en `expenses`, más tablas `app_preferences` y `bank_capture_logs` para conservar el 100% de registros previos al actualizar el APK.

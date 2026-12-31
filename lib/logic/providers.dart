@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/csv_exporter.dart';
 import '../data/database.dart';
 import '../data/expense_repository.dart';
+import 'bank_notification_parser.dart';
 import 'categories.dart';
 import 'formatters.dart';
 import 'stats_calculator.dart';
@@ -26,13 +27,28 @@ final expenseParserProvider = Provider<ExpenseParser>((ref) {
   return const RuleBasedExpenseParser();
 });
 
+/// Intérprete estricto y local para notificaciones bancarias (Nequi y bancos).
+final bankNotificationParserProvider = Provider<BankNotificationParser>((ref) {
+  return const BankNotificationParser();
+});
+
 final csvExportServiceProvider = Provider<CsvExportService>((ref) {
   return const CsvExportService();
 });
 
-/// Stream reactivo con todos los movimientos (gastos e ingresos).
+/// Stream reactivo con todos los movimientos CONFIRMADOS (gastos e ingresos).
 final allExpensesProvider = StreamProvider<List<ExpenseItem>>((ref) {
   return ref.watch(expenseRepositoryProvider).watchAllExpenses();
+});
+
+/// Stream reactivo con movimientos bancarios pendientes de aprobación.
+final pendingExpensesProvider = StreamProvider<List<ExpenseItem>>((ref) {
+  return ref.watch(expenseRepositoryProvider).watchPendingExpenses();
+});
+
+/// Bitácora diagnóstica de últimas notificaciones bancarias procesadas.
+final bankCaptureLogsProvider = StreamProvider<List<BankLogEntry>>((ref) {
+  return ref.watch(expenseRepositoryProvider).watchRecentBankLogs();
 });
 
 /// Diccionario aprendido palabra -> categoría.
@@ -278,9 +294,11 @@ final filteredHistoryProvider = Provider<FilteredHistoryResult>((ref) {
       final descNorm = normalizeSpanishText(item.description);
       final catNorm = normalizeSpanishText(item.category.label);
       final typeNorm = normalizeSpanishText(item.type.label);
+      final sourceNorm = normalizeSpanishText(item.source.label);
       if (!descNorm.contains(normalizedQuery) &&
           !catNorm.contains(normalizedQuery) &&
-          !typeNorm.contains(normalizedQuery)) {
+          !typeNorm.contains(normalizedQuery) &&
+          !sourceNorm.contains(normalizedQuery)) {
         continue;
       }
     }

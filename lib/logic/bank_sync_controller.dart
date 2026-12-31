@@ -1,0 +1,371 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/expense_repository.dart';
+import 'bank_connectors.dart';
+import 'bank_notification_bridge.dart';
+import 'bank_notification_parser.dart';
+import 'formatters.dart';
+import 'providers.dart';
+
+class BankSyncState {
+  const BankSyncState({
+    this.initialized = false,
+    this.hasPermission = false,
+    this.captureEnabled = true,
+    this.mode = BankCaptureMode.automatic,
+    this.enabledBanks = const {BankConnector.nequi},
+    this.recentlyCaptured = const [],
+  });
+
+  final bool initialized;
+  final bool hasPermission;
+  final bool captureEnabled;
+  final BankCaptureMode mode;
+  final Set<BankConnector> enabledBanks;
+
+  /// Movimientos recién capturados automáticamente para mostrar aviso breve en Inicio.
+  final List<ExpenseItem> recentlyCaptured;
+
+  bool get isActivelyListening =>
+      hasPermission && captureEnabled && enabledBanks.isNotEmpty;
+
+  BankSyncState copyWith({
+    bool? initialized,
+    bool? hasPermission,
+    bool? captureEnabled,
+    BankCaptureMode? mode,
+    Set<BankConnector>? enabledBanks,
+    List<ExpenseItem>? recentlyCaptured,
+  }) {
+    return BankSyncState(
+      initialized: initialized ?? this.initialized,
+      hasPermission: hasPermission ?? this.hasPermission,
+      captureEnabled: captureEnabled ?? this.captureEnabled,
+      mode: mode ?? this.mode,
+      enabledBanks: enabledBanks ?? this.enabledBanks,
+      recentlyCaptured: recentlyCaptured ?? this.recentlyCaptured,
+    );
+  }
+}
+
+class BankSimulationOutcome {
+  const BankSimulationOutcome({
+    required this.saved,
+    required this.message,
+    this.item,
+  });
+
+  final bool saved;
+  final String message;
+  final ExpenseItem? item;
+}
+
+class BankSyncNotifier extends Notifier<BankSyncState> {
+  static const _prefEnabled = 'bank_capture_enabled';
+  static const _prefMode = 'bank_capture_mode';
+  static const _prefBanks = 'bank_capture_banks';
+
+  final BankNotificationBridge _bridge = const BankNotificationBridge();
+  StreamSubscription<RawBankNotification>? _liveSub;
+  bool _draining = false;
+
+  @override
+  BankSyncState build() {
+    ref.onDispose(() {
+      _liveSub?.cancel();
+    });
+    Future.microtask(_initialize);
+    return const BankSyncState();
+  }
+
+  Future<void> _initialize() async {
+    final repo = ref.read(expenseRepositoryProvider);
+
+    final enabledRaw = await repo.getPreference(_prefEnabled);
+    final modeRaw = await repo.getPreference(_prefMode);
+    final banksRaw = await repo.getPreference(_prefBanks);
+
+    final captureEnabled = enabledRaw == null ? true : enabledRaw == 'true';
+    final mode = BankCaptureMode.fromStorageKey(modeRaw);
+    final enabledBanks = _decodeBanks(banksRaw);
+    final hasPermission = await _bridge.isNotificationAccessGranted();
+
+    state = BankSyncState(
+      initialized: true,
+      hasPermission: hasPermission,
+      captureEnabled: captureEnabled,
+      mode: mode,
+      enabledBanks: enabledBanks,
+    );
+
+    await _syncNativeConfig();
+
+    // Escuchar eventos en vivo cuando la app está en primer plano.
+    _liveSub?.cancel();
+    _liveSub = _bridge.liveEvents().listen((_) {
+      drainNativeQueue();
+    });
+
+    // Drenar notificaciones capturadas mientras la app estuvo cerrada.
+    await drainNativeQueue();
+  }
+
+  /// Refresca el estado del permiso de Android y procesa la cola pendiente
+  /// (ideal al volver desde Ajustes o al reanudar la app).
+  Future<void> refreshAndSync() async {
+    final granted = await _bridge.isNotificationAccessGranted();
+    if (granted != state.hasPermission) {
+      state = state.copyWith(hasPermission: granted);
+    }
+    await _syncNativeConfig();
+    await drainNativeQueue();
+  }
+
+  Future<void> setCaptureEnabled(bool enabled) async {
+    state = state.copyWith(captureEnabled: enabled);
+    await ref
+        .read(expenseRepositoryProvider)
+        .setPreference(_prefEnabled, enabled.toString());
+    await _syncNativeConfig();
+  }
+
+  Future<void> setMode(BankCaptureMode mode) async {
+    state = state.copyWith(mode: mode);
+    await ref
+        .read(expenseRepositoryProvider)
+        .setPreference(_prefMode, mode.storageKey);
+  }
+
+  Future<void> toggleBank(BankConnector bank, bool enabled) async {
+    final next = Set<BankConnector>.from(state.enabledBanks);
+    if (enabled) {
+      next.add(bank);
+    } else {
+      next.remove(bank);
+    }
+    state = state.copyWith(enabledBanks: next);
+    await ref
+        .read(expenseRepositoryProvider)
+        .setPreference(_prefBanks, next.map((b) => b.id).join(','));
+    await _syncNativeConfig();
+  }
+
+  Future<void> openNotificationAccessSettings() =>
+      _bridge.openNotificationAccessSettings();
+
+  Future<void> openAppDetailsSettings() => _bridge.openAppDetailsSettings();
+
+  void dismissRecentlyCaptured() {
+    if (state.recentlyCaptured.isNotEmpty) {
+      state = state.copyWith(recentlyCaptured: const []);
+    }
+  }
+
+  Future<void> undoRecentlyCaptured() async {
+    final items = state.recentlyCaptured;
+    if (items.isEmpty) return;
+    await ref
+        .read(expenseRepositoryProvider)
+        .deleteExpenses(items.map((e) => e.id).toList());
+    state = state.copyWith(recentlyCaptured: const []);
+  }
+
+  void updateCapturedItemInView(ExpenseItem updated) {
+    if (state.recentlyCaptured.isEmpty) return;
+    final next = state.recentlyCaptured
+        .map((e) => e.id == updated.id ? updated : e)
+        .toList();
+    state = state.copyWith(recentlyCaptured: next);
+  }
+
+  /// Drena las notificaciones capturadas nativamente en segundo plano.
+  Future<int> drainNativeQueue() async {
+    if (_draining) return 0;
+    _draining = true;
+    try {
+      final rawEvents = await _bridge.drainPendingEvents();
+      if (rawEvents.isEmpty) return 0;
+
+      final captured = <ExpenseItem>[];
+      for (final raw in rawEvents) {
+        final saved = await _processSingleEvent(raw, bypassEnabledCheck: false);
+        if (saved != null) {
+          captured.add(saved);
+        }
+      }
+
+      if (captured.isNotEmpty) {
+        unawaited(HapticFeedback.selectionClick());
+        final confirmedOnly = captured.where((e) => e.isConfirmed).toList();
+        if (confirmedOnly.isNotEmpty) {
+          state = state.copyWith(
+            recentlyCaptured: [
+              ...confirmedOnly,
+              ...state.recentlyCaptured,
+            ].take(5).toList(),
+          );
+        }
+      }
+      return captured.length;
+    } finally {
+      _draining = false;
+    }
+  }
+
+  /// Permite probar en vivo el intérprete bancario con alertas de ejemplo o
+  /// texto pegado de una notificación real de Nequi sin mover dinero real.
+  Future<BankSimulationOutcome> simulateNotification({
+    required BankConnector bank,
+    required String title,
+    required String body,
+  }) async {
+    final now = DateTime.now();
+    // Usar timestamp con milisegundos únicos en pruebas para permitir repetir tests del usuario.
+    final raw = RawBankNotification(
+      packageName: bank.packageNames.first,
+      title: title.trim(),
+      body: body.trim(),
+      timestamp: now,
+      bankOverride: bank,
+      fingerprintOverride: 'sim_${now.microsecondsSinceEpoch}',
+    );
+
+    final repo = ref.read(expenseRepositoryProvider);
+    final parser = ref.read(bankNotificationParserProvider);
+    final learned = await repo.getLearnedCategories();
+    final result = parser.parse(raw, learnedCategories: learned);
+
+    if (!result.isAccepted) {
+      await repo.addBankLog(
+        bankId: bank.id,
+        title: raw.title,
+        body: raw.body,
+        outcome: 'ignored',
+        summary: result.ignoreReason ?? 'Ignorada',
+      );
+      return BankSimulationOutcome(
+        saved: false,
+        message: 'Ignorada correctamente: ${result.ignoreReason}',
+      );
+    }
+
+    final saved = await _processSingleEvent(raw, bypassEnabledCheck: true);
+    if (saved == null) {
+      return const BankSimulationOutcome(
+        saved: false,
+        message: 'No se registró (duplicado o descartado)',
+      );
+    }
+
+    final signAmt = saved.isIncome
+        ? formatCopSigned(saved.amount)
+        : formatCop(saved.amount);
+    final statusNote = saved.isPending ? ' (en bandeja por confirmar)' : '';
+    return BankSimulationOutcome(
+      saved: true,
+      item: saved,
+      message:
+          'Registrado$statusNote: $signAmt · ${saved.description} · ${saved.category.label}',
+    );
+  }
+
+  Future<ExpenseItem?> _processSingleEvent(
+    RawBankNotification raw, {
+    required bool bypassEnabledCheck,
+  }) async {
+    final repo = ref.read(expenseRepositoryProvider);
+    final parser = ref.read(bankNotificationParserProvider);
+    final bank = raw.bank;
+
+    if (bank == null) return null;
+    if (!bypassEnabledCheck &&
+        (!state.captureEnabled || !state.enabledBanks.contains(bank))) {
+      return null;
+    }
+
+    final learned = await repo.getLearnedCategories();
+    final parsed = parser.parse(raw, learnedCategories: learned);
+
+    if (!parsed.isAccepted) {
+      await repo.addBankLog(
+        bankId: bank.id,
+        title: raw.title,
+        body: raw.body,
+        outcome: 'ignored',
+        summary: parsed.ignoreReason ?? 'Ignorada',
+      );
+      return null;
+    }
+
+    final hash = parsed.fingerprint!;
+    if (await repo.hasExternalHash(hash)) {
+      await repo.addBankLog(
+        bankId: bank.id,
+        title: raw.title,
+        body: raw.body,
+        outcome: 'duplicate',
+        summary: 'Duplicado evitado (${formatCop(parsed.amount!)})',
+      );
+      return null;
+    }
+
+    final status = state.mode == BankCaptureMode.reviewFirst
+        ? MovementStatus.pending
+        : MovementStatus.confirmed;
+
+    final saved = await repo.insertExpense(
+      ExpenseDraft(
+        amount: parsed.amount!,
+        description: parsed.description!,
+        category: parsed.category!,
+        type: parsed.type!,
+        source: MovementSource.fromBank(bank),
+        externalHash: hash,
+        status: status,
+        date: parsed.date!,
+      ),
+    );
+
+    final formattedAmount = saved.isIncome
+        ? formatCopSigned(saved.amount)
+        : formatCop(saved.amount);
+    await repo.addBankLog(
+      bankId: bank.id,
+      title: raw.title,
+      body: raw.body,
+      outcome: status == MovementStatus.pending ? 'pending' : 'saved',
+      summary:
+          '$formattedAmount · ${saved.description} · ${saved.category.label}',
+    );
+
+    return saved;
+  }
+
+  Future<void> _syncNativeConfig() async {
+    final packages = <String>[];
+    for (final bank in state.enabledBanks) {
+      packages.addAll(bank.packageNames);
+    }
+    await _bridge.syncConfig(enabled: state.captureEnabled, packages: packages);
+  }
+
+  Set<BankConnector> _decodeBanks(String? raw) {
+    if (raw == null) {
+      return BankConnector.values.where((b) => b.enabledByDefault).toSet();
+    }
+    if (raw.trim().isEmpty) return <BankConnector>{};
+    final result = <BankConnector>{};
+    for (final id in raw.split(',')) {
+      final bank = BankConnector.fromId(id.trim());
+      if (bank != null) result.add(bank);
+    }
+    return result;
+  }
+}
+
+final bankSyncProvider = NotifierProvider<BankSyncNotifier, BankSyncState>(
+  BankSyncNotifier.new,
+);

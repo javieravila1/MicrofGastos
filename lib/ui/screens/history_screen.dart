@@ -296,7 +296,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   .read(historyFilterProvider.notifier)
                   .setSearchQuery(value),
               decoration: InputDecoration(
-                hintText: 'Buscar movimiento o categoría',
+                hintText: 'Buscar movimiento, categoría o banco',
                 prefixIcon: Icon(
                   Icons.search_rounded,
                   size: 20,
@@ -425,6 +425,13 @@ class _DaySection extends StatelessWidget {
   final ValueChanged<ExpenseItem> onEdit;
   final ValueChanged<ExpenseItem> onDelete;
 
+  String _buildItemSubtitle(ExpenseItem item) {
+    final parts = <String>[item.category.label];
+    if (item.isIncome) parts.add('Ingreso');
+    if (item.source.isBankAuto) parts.add(item.source.label);
+    return parts.join(' · ');
+  }
+
   String _subtotalLabel() {
     switch (typeFilter) {
       case HistoryTypeFilter.expenses:
@@ -538,9 +545,7 @@ class _DaySection extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            item.isIncome
-                                ? '${item.category.label} · Ingreso'
-                                : item.category.label,
+                            _buildItemSubtitle(item),
                             style: TextStyle(
                               fontSize: 13,
                               color: scheme.onSurfaceVariant,
