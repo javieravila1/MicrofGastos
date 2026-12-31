@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../logic/bank_connectors.dart';
 import '../logic/categories.dart';
 import 'database.dart';
+import 'google_drive_backup.dart';
 
 /// Modelo de dominio inmutable para un movimiento (gasto o ingreso) guardado localmente.
 class ExpenseItem {
@@ -391,6 +392,112 @@ class ExpenseRepository {
 
   Future<void> clearBankLogs() async {
     await _db.delete(_db.bankCaptureLogs).go();
+  }
+
+  // -------------------------------------------------------------------------
+  // Respaldo y restauración (Google Drive `appDataFolder`)
+  // -------------------------------------------------------------------------
+
+  /// Construye un snapshot completo con todos los movimientos y categorías aprendidas.
+  Future<BackupPayload> buildBackupPayload() async {
+    final rows =
+        await (_db.select(_db.expenses)..orderBy([
+              (t) => OrderingTerm(expression: t.date, mode: OrderingMode.desc),
+              (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+            ]))
+            .get();
+    final items = rows.map(_mapRow).toList();
+    final overrideRows = await _db.select(_db.categoryOverrides).get();
+
+    return BackupPayload(
+      schemaVersion: BackupPayload.currentVersion,
+      exportedAt: DateTime.now(),
+      movements: items.map(BackupMovementRecord.fromExpenseItem).toList(),
+      categoryOverrides: {
+        for (final row in overrideRows) row.keyword: row.category,
+      },
+    );
+  }
+
+  /// Fusiona un respaldo de Google Drive en SQLite sin borrar registros locales
+  /// y sin duplicar movimientos existentes.
+  Future<RestoreReport> mergeBackupPayload(BackupPayload payload) async {
+    return _db.transaction(() async {
+      final existingRows = await _db.select(_db.expenses).get();
+      final existingItems = existingRows.map(_mapRow).toList();
+
+      final knownSyncKeys = <String>{};
+      final knownHashes = <String>{};
+      for (final item in existingItems) {
+        knownSyncKeys.add(BackupMovementRecord.computeSyncKey(item));
+        if (item.externalHash != null && item.externalHash!.isNotEmpty) {
+          knownHashes.add(item.externalHash!);
+        }
+      }
+
+      var restoredMovements = 0;
+      var skippedDuplicates = 0;
+
+      for (final record in payload.movements) {
+        if (record.amount <= 0) continue;
+        final isDupByKey =
+            record.syncKey.isNotEmpty && knownSyncKeys.contains(record.syncKey);
+        final isDupByHash =
+            record.externalHash != null &&
+            record.externalHash!.isNotEmpty &&
+            knownHashes.contains(record.externalHash!);
+
+        if (isDupByKey || isDupByHash) {
+          skippedDuplicates++;
+          continue;
+        }
+
+        final draft = record.toDraft();
+        await _db
+            .into(_db.expenses)
+            .insert(
+              ExpensesCompanion.insert(
+                amount: draft.amount,
+                description: draft.description.trim(),
+                category: draft.category.name,
+                type: Value(draft.type.name),
+                source: Value(draft.source.storageKey),
+                externalHash: Value(draft.externalHash),
+                status: Value(draft.status.storageKey),
+                date: draft.date,
+                createdAt: Value(
+                  DateTime.fromMillisecondsSinceEpoch(record.createdAtMs),
+                ),
+              ),
+            );
+        if (record.syncKey.isNotEmpty) knownSyncKeys.add(record.syncKey);
+        if (record.externalHash != null && record.externalHash!.isNotEmpty) {
+          knownHashes.add(record.externalHash!);
+        }
+        restoredMovements++;
+      }
+
+      var restoredOverrides = 0;
+      for (final entry in payload.categoryOverrides.entries) {
+        if (entry.key.trim().isEmpty) continue;
+        await _db
+            .into(_db.categoryOverrides)
+            .insertOnConflictUpdate(
+              CategoryOverridesCompanion(
+                keyword: Value(entry.key),
+                category: Value(entry.value),
+                updatedAt: Value(DateTime.now()),
+              ),
+            );
+        restoredOverrides++;
+      }
+
+      return RestoreReport(
+        restoredMovements: restoredMovements,
+        skippedDuplicates: skippedDuplicates,
+        restoredOverrides: restoredOverrides,
+      );
+    });
   }
 
   Map<String, ExpenseCategory> _mapOverrides(List<CategoryOverride> rows) {

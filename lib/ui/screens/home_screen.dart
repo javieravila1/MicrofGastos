@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/expense_repository.dart';
 import '../../logic/bank_sync_controller.dart';
 import '../../logic/formatters.dart';
+import '../../logic/google_backup_controller.dart';
 import '../../logic/providers.dart';
 import '../../logic/voice_controller.dart';
 import '../theme.dart';
@@ -32,8 +33,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     );
-    // Inicializar sincronización bancaria local al arrancar la app.
-    Future.microtask(() => ref.read(bankSyncProvider));
+    // Inicializar sincronización bancaria y respaldo Google al arrancar la app.
+    Future.microtask(() {
+      ref.read(bankSyncProvider);
+      ref.read(googleBackupProvider);
+    });
   }
 
   @override
@@ -84,6 +88,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final summary = ref.watch(homeSummaryProvider);
     final voice = ref.watch(voiceCaptureProvider);
     final bankSync = ref.watch(bankSyncProvider);
+    final googleBackup = ref.watch(googleBackupProvider);
     final pendingBank = ref.watch(pendingExpensesProvider).value ?? const [];
     final scheme = Theme.of(context).colorScheme;
 
@@ -105,7 +110,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   _BankStatusPill(
-                    active: bankSync.isActivelyListening,
+                    active:
+                        bankSync.isActivelyListening ||
+                        googleBackup.isConnected,
                     pendingCount: pendingBank.length,
                     onTap: _openConnections,
                   ),
@@ -491,7 +498,7 @@ class _BankStatusPill extends StatelessWidget {
             ),
             const SizedBox(width: 7),
             Text(
-              pendingCount > 0 ? 'Bancos · $pendingCount' : 'Bancos',
+              pendingCount > 0 ? 'Conexiones · $pendingCount' : 'Conexiones',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,

@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.4.0] - 2026-12-31
+
+### Agregado
+- **Respaldo privado en Google Drive (`appDataFolder`):** vinculación opcional con tu cuenta de Google para respaldar automáticamente gastos, ingresos y categorías aprendidas en una carpeta privada oculta de tu Drive (sin backend propio ni acceso a otros archivos).
+- **Restauración con fusión sin duplicados:** al vincular tu cuenta en una reinstalación o nuevo celular, restaura automáticamente todos tus registros y los fusiona con cualquier dato local usando claves deterministas `SHA-256`.
+- **Android Auto Backup explícito:** reglas `backup_rules.xml` y `data_extraction_rules.xml` incluyendo `microfgastos.sqlite`.
+- Suite ampliada a **61 pruebas unitarias**.
+
 ## [1.3.0] - 2026-12-31
 
 ### Agregado

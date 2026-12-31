@@ -6,6 +6,7 @@ import '../../data/expense_repository.dart';
 import '../../logic/bank_connectors.dart';
 import '../../logic/bank_sync_controller.dart';
 import '../../logic/formatters.dart';
+import '../../logic/google_backup_controller.dart';
 import '../../logic/providers.dart';
 import '../theme.dart';
 import '../widgets/expense_editor_sheet.dart';
@@ -84,6 +85,7 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
   @override
   Widget build(BuildContext context) {
     final sync = ref.watch(bankSyncProvider);
+    final googleBackup = ref.watch(googleBackupProvider);
     final pending = ref.watch(pendingExpensesProvider).value ?? const [];
     final logs = ref.watch(bankCaptureLogsProvider).value ?? const [];
     final scheme = Theme.of(context).colorScheme;
@@ -93,7 +95,52 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
         children: [
-          // 1. Tarjeta de estado en vivo + permiso Android.
+          // 0. Respaldo privado automático en Google Drive del usuario.
+          Text(
+            'Respaldo en Google Drive',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _GoogleBackupSection(
+            backup: googleBackup,
+            onConnect: () {
+              HapticFeedback.selectionClick();
+              ref.read(googleBackupProvider.notifier).connectGoogleAccount();
+            },
+            onDisconnect: () {
+              HapticFeedback.lightImpact();
+              ref.read(googleBackupProvider.notifier).disconnectGoogleAccount();
+            },
+            onToggleAutoSync: (val) {
+              HapticFeedback.selectionClick();
+              ref.read(googleBackupProvider.notifier).setAutoSyncEnabled(val);
+            },
+            onBackupNow: () {
+              HapticFeedback.selectionClick();
+              ref.read(googleBackupProvider.notifier).backupNow();
+            },
+            onRestoreNow: () {
+              HapticFeedback.selectionClick();
+              ref.read(googleBackupProvider.notifier).restoreNow();
+            },
+          ),
+
+          const SizedBox(height: 26),
+
+          // 1. Tarjeta de estado en vivo + permiso Android (Nequi y bancos).
+          Text(
+            'Bancos y billeteras',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
           _StatusHeroCard(
             sync: sync,
             onOpenNotificationSettings: () {
@@ -942,6 +989,344 @@ class _PendingInboxSection extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _GoogleBackupSection extends StatefulWidget {
+  const _GoogleBackupSection({
+    required this.backup,
+    required this.onConnect,
+    required this.onDisconnect,
+    required this.onToggleAutoSync,
+    required this.onBackupNow,
+    required this.onRestoreNow,
+  });
+
+  final GoogleBackupState backup;
+  final VoidCallback onConnect;
+  final VoidCallback onDisconnect;
+  final ValueChanged<bool> onToggleAutoSync;
+  final VoidCallback onBackupNow;
+  final VoidCallback onRestoreNow;
+
+  @override
+  State<_GoogleBackupSection> createState() => _GoogleBackupSectionState();
+}
+
+class _GoogleBackupSectionState extends State<_GoogleBackupSection> {
+  bool _showSetupGuide = false;
+
+  String _formatSyncTime(DateTime dt) {
+    final dayLabel = formatShortDate(dt);
+    final hour = dt.hour.toString().padLeft(2, '0');
+    final minute = dt.minute.toString().padLeft(2, '0');
+    return '$dayLabel · $hour:$minute';
+  }
+
+  void _copyValue(BuildContext context, String label, String value) {
+    Clipboard.setData(ClipboardData(text: value));
+    HapticFeedback.selectionClick();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$label copiado'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final backup = widget.backup;
+    final scheme = Theme.of(context).colorScheme;
+    final showGuide = _showSetupGuide || backup.needsOAuthSetupHint;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (backup.isConnected) ...[
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.cloud_done_outlined,
+                    size: 19,
+                    color: scheme.onPrimary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        backup.account!.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        backup.lastSyncedAt != null
+                            ? 'Último respaldo: ${_formatSyncTime(backup.lastSyncedAt!)}'
+                            : 'Carpeta privada de Google Drive',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (backup.isBusy)
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SwitchListTile(
+              value: backup.autoSyncEnabled,
+              onChanged: widget.onToggleAutoSync,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Respaldar automáticamente',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurface,
+                ),
+              ),
+              subtitle: Text(
+                'Guarda cambios en tu Drive al registrar o editar',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: backup.isBusy ? null : widget.onBackupNow,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      textStyle: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Respaldar ahora'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: backup.isBusy ? null : widget.onRestoreNow,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      textStyle: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Restaurar'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: backup.isBusy ? null : widget.onDisconnect,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: scheme.onSurfaceVariant,
+                ),
+                child: const Text('Desvincular cuenta'),
+              ),
+            ),
+          ] else ...[
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: scheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.cloud_outlined,
+                    size: 19,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Vincula tu cuenta de Google',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Respaldo automático en tu Drive privado para no perder datos al cambiar de celular.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: backup.isBusy ? null : widget.onConnect,
+              icon: backup.isBusy
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: scheme.onPrimary,
+                      ),
+                    )
+                  : const Icon(Icons.login_rounded, size: 18),
+              label: Text(
+                backup.isBusy ? 'Conectando...' : 'Conectar con Google',
+              ),
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.center,
+              child: TextButton(
+                onPressed: () =>
+                    setState(() => _showSetupGuide = !_showSetupGuide),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: scheme.onSurfaceVariant,
+                ),
+                child: Text(
+                  showGuide
+                      ? 'Ocultar datos de configuración OAuth'
+                      : 'Datos para activar Google Drive (una sola vez)',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ),
+            if (showGuide) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Configuración única gratis en Google Cloud Console:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '1. Activa Google Drive API.\n'
+                      '2. En Pantalla de consentimiento OAuth (Externo → Prueba), agrega tu correo Gmail.\n'
+                      '3. Crea una credencial ID de cliente OAuth → Android con estos datos:',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _copyValue(
+                              context,
+                              'Paquete',
+                              GoogleBackupNotifier.androidPackageName,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              textStyle: const TextStyle(fontSize: 12),
+                            ),
+                            child: const Text('Copiar paquete'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _copyValue(
+                              context,
+                              'SHA-1',
+                              GoogleBackupNotifier.releaseSha1,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              textStyle: const TextStyle(fontSize: 12),
+                            ),
+                            child: const Text('Copiar SHA-1'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+          if (backup.statusMessage != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              backup.statusMessage!,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

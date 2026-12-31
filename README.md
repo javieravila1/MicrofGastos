@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/github/actions/workflow/status/javieravila1/MicrofGastos/ci.yml?branch=main&style=for-the-badge&label=CI&color=1C1C1E&logo=githubactions&logoColor=FFFFFF" alt="Estado de CI" />
 </a>
 &nbsp;
-<img src="https://img.shields.io/badge/Pruebas-59%20passing-1C1C1E?style=for-the-badge&logo=dart&logoColor=FFFFFF" alt="59 pruebas unitarias" />
+<img src="https://img.shields.io/badge/Pruebas-61%20passing-1C1C1E?style=for-the-badge&logo=dart&logoColor=FFFFFF" alt="61 pruebas unitarias" />
 &nbsp;
 <img src="https://img.shields.io/badge/100%25_Local-Sin_Backend-1C1C1E?style=for-the-badge&logo=sqlite&logoColor=FFFFFF" alt="100% Local" />
 
@@ -68,6 +68,7 @@ El motor local de interpretación entiende pesos colombianos sin decimales (`$1.
 - **Sin falsos positivos:** si no detecta un monto válido, no guarda nada y ofrece repetir o escribir manualmente.
 - **Memoria personal:** si corriges la categoría de una palabra (gasto o ingreso), la recuerda en SQLite para futuras frases y transferencias bancarias.
 - **Captura automática de Nequi y bancos (100% local):** escucha nativamente notificaciones de **Nequi** (y opcionalmente **Bancolombia**, **Daviplata**, **Nu** y **Lulo**) en segundo plano mediante `NotificationListenerService`, filtra promociones/OTP/rechazos, deduplica con huella `SHA-256` y registra el ingreso o gasto sin pedir jamás contraseñas bancarias.
+- **Respaldo privado en tu cuenta de Google (opcional):** vincula tu cuenta de Google desde **Conexiones** para sincronizar y restaurar automáticamente tus registros y categorías aprendidas en la carpeta oculta `appDataFolder` de tu propio Google Drive (sin servidor propio ni acceso a tus archivos).
 - **Micrófono silencioso en Android:** silencia nativamente los pitidos fuertes del `SpeechRecognizer` de Android al abrir y cerrar el micrófono, reemplazándolos por vibración háptica sutil.
 
 <br />
