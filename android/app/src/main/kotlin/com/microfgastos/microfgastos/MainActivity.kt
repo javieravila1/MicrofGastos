@@ -5,19 +5,24 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import io.flutter.embedding.android.FlutterActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val AUDIO_CHANNEL = "com.microfgastos/audio"
         private const val BANK_CHANNEL = "com.microfgastos/bank_notifications"
         private const val BANK_EVENT_CHANNEL = "com.microfgastos/bank_notifications_events"
+        private const val BIOMETRICS_CHANNEL = "com.microfgastos/biometrics"
         private const val SAFETY_RESTORE_MS = 50_000L
     }
 
@@ -25,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private val mutedStreams = mutableSetOf<Int>()
     private var pendingRestoreRunnable: Runnable? = null
     private var safetyRestoreRunnable: Runnable? = null
+    private var authInProgress = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -88,6 +94,101 @@ class MainActivity : FlutterActivity() {
                     LiveBankEventBus.setListener(null)
                 }
             })
+
+        // 4. Canal nativo de huella dactilar / bloqueo biométrico (AndroidX BiometricPrompt).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BIOMETRICS_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canAuthenticate" -> {
+                        result.success(canAuthenticateBiometrics())
+                    }
+                    "authenticate" -> {
+                        val title = call.argument<String>("title") ?: "Desbloquear MicrofGastos"
+                        val subtitle = call.argument<String>("subtitle") ?: "Usa tu huella dactilar para entrar"
+                        authenticateBiometrics(title, subtitle, result)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun allowedAuthenticators(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK
+        }
+    }
+
+    private fun canAuthenticateBiometrics(): Boolean {
+        return try {
+            val status = BiometricManager.from(this).canAuthenticate(allowedAuthenticators())
+            status == BiometricManager.BIOMETRIC_SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun authenticateBiometrics(
+        title: String,
+        subtitle: String,
+        result: MethodChannel.Result
+    ) {
+        if (authInProgress) {
+            result.success(false)
+            return
+        }
+        if (!canAuthenticateBiometrics()) {
+            result.success(false)
+            return
+        }
+
+        authInProgress = true
+        var replied = false
+        fun finishWith(success: Boolean) {
+            if (replied) return
+            replied = true
+            authInProgress = false
+            mainHandler.post { result.success(success) }
+        }
+
+        try {
+            val executor = ContextCompat.getMainExecutor(this)
+            val callback = object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(authResult)
+                    finishWith(true)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    finishWith(false)
+                }
+
+                override fun onAuthenticationFailed() {
+                    super.onAuthenticationFailed()
+                    // El diálogo del sistema permite reintentar la huella automáticamente.
+                }
+            }
+
+            val promptInfoBuilder = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                promptInfoBuilder.setAllowedAuthenticators(allowedAuthenticators())
+            } else {
+                promptInfoBuilder.setNegativeButtonText("Cancelar")
+            }
+
+            val biometricPrompt = BiometricPrompt(this, executor, callback)
+            biometricPrompt.authenticate(promptInfoBuilder.build())
+        } catch (_: Throwable) {
+            finishWith(false)
+        }
     }
 
     private fun isNotificationListenerEnabled(): Boolean {

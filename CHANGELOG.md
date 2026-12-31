@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.5.0] - 2026-12-31
+
+### Agregado
+- **Pantalla de acceso con Google (`WelcomeLoginScreen` + `AppEntryGate`):** flujo minimalista al instalar la app (o al cerrar sesión) para iniciar con **Continuar con Google**, restaurando automáticamente todo tu historial y categorías desde tu Google Drive privado.
+- **Desbloqueo con huella dactilar (AndroidX `BiometricPrompt` nativo):** protección biométrica con huella o PIN del teléfono al abrir la app y al volver de segundo plano, con interruptor de activación verificada en **Cuenta y conexiones**.
+- Suite ampliada a **65 pruebas unitarias**.
+
 ## [1.4.0] - 2026-12-31
 
 ### Agregado

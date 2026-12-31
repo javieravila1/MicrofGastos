@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/expense_repository.dart';
+import '../../logic/app_lock_controller.dart';
 import '../../logic/bank_connectors.dart';
 import '../../logic/bank_sync_controller.dart';
 import '../../logic/formatters.dart';
@@ -82,22 +83,52 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
     }
   }
 
+  Future<void> _confirmSignOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Cerrar sesión?'),
+        content: const Text(
+          'Tus movimientos ya están respaldados en Google Drive y seguirán guardados en este celular.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Cerrar sesión'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref
+        .read(googleBackupProvider.notifier)
+        .disconnectGoogleAccount(showLoginScreen: true);
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sync = ref.watch(bankSyncProvider);
     final googleBackup = ref.watch(googleBackupProvider);
+    final appLock = ref.watch(appLockProvider);
     final pending = ref.watch(pendingExpensesProvider).value ?? const [];
     final logs = ref.watch(bankCaptureLogsProvider).value ?? const [];
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Conexiones')),
+      appBar: AppBar(title: const Text('Cuenta y conexiones')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
         children: [
-          // 0. Respaldo privado automático en Google Drive del usuario.
+          // 0. Cuenta de Google y respaldo privado en Google Drive.
           Text(
-            'Respaldo en Google Drive',
+            'Cuenta de Google',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -113,7 +144,7 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
             },
             onDisconnect: () {
               HapticFeedback.lightImpact();
-              ref.read(googleBackupProvider.notifier).disconnectGoogleAccount();
+              _confirmSignOut();
             },
             onToggleAutoSync: (val) {
               HapticFeedback.selectionClick();
@@ -126,6 +157,30 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
             onRestoreNow: () {
               HapticFeedback.selectionClick();
               ref.read(googleBackupProvider.notifier).restoreNow();
+            },
+          ),
+
+          const SizedBox(height: 26),
+
+          // 0.5. Seguridad biométrica (huella dactilar / PIN del teléfono).
+          Text(
+            'Seguridad',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _BiometricSecuritySection(
+            lock: appLock,
+            onToggle: (enabled) {
+              HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).setBiometricEnabled(enabled);
+            },
+            onLockNow: () {
+              HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).lockNow();
             },
           ),
 
@@ -145,12 +200,14 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
             sync: sync,
             onOpenNotificationSettings: () {
               HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).suppressNextLock();
               ref
                   .read(bankSyncProvider.notifier)
                   .openNotificationAccessSettings();
             },
             onOpenAppDetails: () {
               HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).suppressNextLock();
               ref.read(bankSyncProvider.notifier).openAppDetailsSettings();
             },
           ),
@@ -1164,7 +1221,7 @@ class _GoogleBackupSectionState extends State<_GoogleBackupSection> {
                   visualDensity: VisualDensity.compact,
                   foregroundColor: scheme.onSurfaceVariant,
                 ),
-                child: const Text('Desvincular cuenta'),
+                child: const Text('Cerrar sesión'),
               ),
             ),
           ] else ...[
@@ -1323,6 +1380,112 @@ class _GoogleBackupSectionState extends State<_GoogleBackupSection> {
                 height: 1.35,
                 color: scheme.onSurfaceVariant,
               ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BiometricSecuritySection extends StatelessWidget {
+  const _BiometricSecuritySection({
+    required this.lock,
+    required this.onToggle,
+    required this.onLockNow,
+  });
+
+  final AppLockState lock;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onLockNow;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: lock.biometricEnabled
+                      ? scheme.primary
+                      : scheme.surface,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.fingerprint_rounded,
+                  size: 20,
+                  color: lock.biometricEnabled
+                      ? scheme.onPrimary
+                      : scheme.onSurface,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Desbloqueo con huella',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      lock.biometricAvailable
+                          ? 'Pide tu huella dactilar o PIN del teléfono al abrir la app.'
+                          : 'Registra una huella o PIN en Ajustes de Android para activarlo.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: lock.biometricEnabled,
+                onChanged: (!lock.biometricAvailable || lock.isAuthenticating)
+                    ? null
+                    : onToggle,
+              ),
+            ],
+          ),
+          if (lock.biometricEnabled) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: lock.isAuthenticating ? null : onLockNow,
+                icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                label: const Text('Probar bloqueo ahora'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+          if (lock.statusMessage != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              lock.statusMessage!,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ],
         ],

@@ -498,7 +498,7 @@ class _BankStatusPill extends StatelessWidget {
             ),
             const SizedBox(width: 7),
             Text(
-              pendingCount > 0 ? 'Conexiones · $pendingCount' : 'Conexiones',
+              pendingCount > 0 ? 'Cuenta · $pendingCount' : 'Cuenta',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w500,

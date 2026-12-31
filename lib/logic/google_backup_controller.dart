@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/google_drive_backup.dart';
+import 'app_lock_controller.dart';
 import 'providers.dart';
 
 class GoogleBackupState {
   const GoogleBackupState({
     this.initialized = false,
     this.account,
+    this.loginGateDismissed = false,
     this.autoSyncEnabled = true,
     this.isBusy = false,
     this.lastSyncedAt,
@@ -19,6 +21,7 @@ class GoogleBackupState {
 
   final bool initialized;
   final GoogleAccountProfile? account;
+  final bool loginGateDismissed;
   final bool autoSyncEnabled;
   final bool isBusy;
   final DateTime? lastSyncedAt;
@@ -31,6 +34,7 @@ class GoogleBackupState {
     bool? initialized,
     GoogleAccountProfile? account,
     bool clearAccount = false,
+    bool? loginGateDismissed,
     bool? autoSyncEnabled,
     bool? isBusy,
     DateTime? lastSyncedAt,
@@ -41,6 +45,7 @@ class GoogleBackupState {
     return GoogleBackupState(
       initialized: initialized ?? this.initialized,
       account: clearAccount ? null : (account ?? this.account),
+      loginGateDismissed: loginGateDismissed ?? this.loginGateDismissed,
       autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
       isBusy: isBusy ?? this.isBusy,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
@@ -61,6 +66,7 @@ final googleDriveBackupClientProvider = Provider<GoogleDriveBackupClient>((
 class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
   static const _prefAutoSync = 'google_backup_auto_sync';
   static const _prefLastSyncedMs = 'google_backup_last_synced_ms';
+  static const _prefLoginGateDismissed = 'google_login_gate_dismissed';
 
   /// Huella SHA-1 fija del keystore permanente de MicrofGastos (útil para OAuth Android).
   static const String releaseSha1 =
@@ -97,8 +103,10 @@ class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
 
     final autoRaw = await repo.getPreference(_prefAutoSync);
     final lastMsRaw = await repo.getPreference(_prefLastSyncedMs);
+    final gateRaw = await repo.getPreference(_prefLoginGateDismissed);
     final autoSync = autoRaw == null ? true : autoRaw == 'true';
     final lastMs = lastMsRaw != null ? int.tryParse(lastMsRaw) : null;
+    final gateDismissed = gateRaw == 'true';
 
     GoogleAccountProfile? account;
     try {
@@ -110,6 +118,7 @@ class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
     state = GoogleBackupState(
       initialized: true,
       account: account,
+      loginGateDismissed: gateDismissed || account != null,
       autoSyncEnabled: autoSync,
       lastSyncedAt: lastMs != null
           ? DateTime.fromMillisecondsSinceEpoch(lastMs)
@@ -117,10 +126,18 @@ class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
     );
   }
 
+  Future<void> dismissLoginGate() async {
+    await ref
+        .read(expenseRepositoryProvider)
+        .setPreference(_prefLoginGateDismissed, 'true');
+    state = state.copyWith(loginGateDismissed: true, clearStatusMessage: true);
+  }
+
   /// Vincula la cuenta de Google del usuario, restaura respaldo si ya existe en Drive
   /// y sincroniza los registros locales para dejar todo al día.
-  Future<void> connectGoogleAccount() async {
-    if (state.isBusy) return;
+  Future<bool> connectGoogleAccount() async {
+    if (state.isBusy) return false;
+    ref.read(appLockProvider.notifier).suppressNextLock();
     state = state.copyWith(
       isBusy: true,
       clearStatusMessage: true,
@@ -137,7 +154,7 @@ class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
           isBusy: false,
           statusMessage: 'Inicio de sesión cancelado.',
         );
-        return;
+        return false;
       }
 
       state = state.copyWith(account: account);
@@ -165,13 +182,16 @@ class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
         _prefLastSyncedMs,
         syncedAt.millisecondsSinceEpoch.toString(),
       );
+      await repo.setPreference(_prefLoginGateDismissed, 'true');
 
       state = state.copyWith(
         isBusy: false,
         account: account,
+        loginGateDismissed: true,
         lastSyncedAt: syncedAt,
         statusMessage: 'Cuenta vinculada y respaldada$restoredText.',
       );
+      return true;
     } on PlatformException catch (e) {
       final msg = '${e.code} ${e.message ?? ''}'.toLowerCase();
       final isOAuthMissing =
@@ -184,27 +204,37 @@ class GoogleBackupNotifier extends Notifier<GoogleBackupState> {
         isBusy: false,
         needsOAuthSetupHint: isOAuthMissing,
         statusMessage: isOAuthMissing
-            ? 'Falta registrar esta app en Google Cloud Console (toma 2 min, gratis). Revisa los pasos abajo.'
+            ? 'Falta terminar la autorización OAuth en Google Cloud Console.'
             : 'No se pudo conectar con Google (${e.code}). Revisa tu conexión a internet.',
       );
+      return false;
     } catch (e) {
       state = state.copyWith(
         isBusy: false,
         statusMessage: 'No se pudo sincronizar con Google Drive. Verifica tu conexión e intenta de nuevo.',
       );
+      return false;
     }
   }
 
-  Future<void> disconnectGoogleAccount() async {
+  Future<void> disconnectGoogleAccount({bool showLoginScreen = false}) async {
     _debounceTimer?.cancel();
     state = state.copyWith(isBusy: true, clearStatusMessage: true);
     try {
       await ref.read(googleDriveBackupClientProvider).signOut();
     } catch (_) {}
+    if (showLoginScreen) {
+      await ref
+          .read(expenseRepositoryProvider)
+          .setPreference(_prefLoginGateDismissed, 'false');
+    }
     state = state.copyWith(
       isBusy: false,
       clearAccount: true,
-      statusMessage: 'Cuenta desvinculada. Tus datos locales siguen intactos.',
+      loginGateDismissed: showLoginScreen ? false : state.loginGateDismissed,
+      statusMessage: showLoginScreen
+          ? null
+          : 'Cuenta desvinculada. Tus datos locales siguen intactos.',
     );
   }
 

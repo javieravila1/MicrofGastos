@@ -3,7 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
-import 'ui/screens/home_screen.dart';
+import 'ui/screens/app_entry_gate.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -30,7 +30,7 @@ class MicrofGastosApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const HomeScreen(),
+      home: const AppEntryGate(),
     );
   }
 }
