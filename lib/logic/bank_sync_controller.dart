@@ -234,6 +234,18 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     state = state.copyWith(recentlyCaptured: const []);
   }
 
+  Future<void> deleteSingleCaptured(ExpenseItem item) async {
+    await ref.read(expenseRepositoryProvider).deleteExpense(item.id);
+    final next = state.recentlyCaptured.where((e) => e.id != item.id).toList();
+    state = state.copyWith(recentlyCaptured: next);
+  }
+
+  void removeDeletedFromView(int id) {
+    if (!state.recentlyCaptured.any((e) => e.id == id)) return;
+    final next = state.recentlyCaptured.where((e) => e.id != id).toList();
+    state = state.copyWith(recentlyCaptured: next);
+  }
+
   void updateCapturedItemInView(ExpenseItem updated) {
     if (state.recentlyCaptured.isEmpty) return;
     final next = state.recentlyCaptured

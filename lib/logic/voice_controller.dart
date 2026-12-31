@@ -195,6 +195,18 @@ class VoiceCaptureNotifier extends Notifier<VoiceCaptureState> {
     }
   }
 
+  Future<void> cancelListening() async {
+    _finalizeTimer?.cancel();
+    _autoDismissTimer?.cancel();
+    _sessionHandled = true;
+    _latestTranscript = '';
+    try {
+      await _speech.cancel();
+    } catch (_) {}
+    await _beepSilencer.unmute(delayMs: 300);
+    state = const VoiceCaptureState();
+  }
+
   Future<void> undoLastSaved() async {
     _autoDismissTimer?.cancel();
     final toDelete = state.savedExpenses;
@@ -206,9 +218,39 @@ class VoiceCaptureNotifier extends Notifier<VoiceCaptureState> {
     state = const VoiceCaptureState(
       phase: VoicePhase.notice,
       noticeKind: VoiceNoticeKind.undone,
-      noticeMessage: 'Registro deshecho',
+      noticeMessage: 'Registro borrado',
     );
     _scheduleAutoDismiss(const Duration(seconds: 3));
+  }
+
+  Future<void> deleteSavedItem(ExpenseItem item) async {
+    _autoDismissTimer?.cancel();
+    await ref.read(expenseRepositoryProvider).deleteExpense(item.id);
+    final remaining = state.savedExpenses
+        .where((e) => e.id != item.id)
+        .toList();
+    if (remaining.isEmpty) {
+      state = const VoiceCaptureState(
+        phase: VoicePhase.notice,
+        noticeKind: VoiceNoticeKind.undone,
+        noticeMessage: 'Registro borrado',
+      );
+      _scheduleAutoDismiss(const Duration(seconds: 3));
+    } else {
+      state = state.copyWith(savedExpenses: remaining);
+      _scheduleAutoDismiss(const Duration(seconds: 8));
+    }
+  }
+
+  void removeDeletedFromView(int id) {
+    if (!state.savedExpenses.any((e) => e.id == id)) return;
+    final remaining = state.savedExpenses.where((e) => e.id != id).toList();
+    if (remaining.isEmpty && state.phase == VoicePhase.saved) {
+      _autoDismissTimer?.cancel();
+      state = const VoiceCaptureState();
+    } else {
+      state = state.copyWith(savedExpenses: remaining);
+    }
   }
 
   void updateSavedExpenseInView(ExpenseItem updated) {

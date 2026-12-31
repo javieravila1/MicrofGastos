@@ -235,7 +235,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                     const SizedBox(height: 24),
                     SizedBox(
-                      height: 112,
+                      height: 140,
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 200),
                         child: _buildLiveZone(context, voice),
@@ -320,6 +320,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             'Toca para terminar',
             style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
           ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              ref.read(voiceCaptureProvider.notifier).cancelListening();
+            },
+            icon: const Icon(Icons.delete_outline_rounded, size: 16),
+            label: const Text('Borrar'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              visualDensity: VisualDensity.compact,
+              foregroundColor: scheme.onSurface,
+              side: BorderSide(color: scheme.outlineVariant),
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       );
     }
@@ -356,6 +376,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         onUndo: () {
           HapticFeedback.lightImpact();
           ref.read(voiceCaptureProvider.notifier).undoLastSaved();
+        },
+        onDeleteItem: (item) {
+          HapticFeedback.lightImpact();
+          ref.read(voiceCaptureProvider.notifier).deleteSavedItem(item);
         },
         onEdit: _editSavedExpense,
       );
@@ -443,6 +467,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         onUndo: () {
           HapticFeedback.lightImpact();
           ref.read(bankSyncProvider.notifier).undoRecentlyCaptured();
+        },
+        onDeleteItem: (item) {
+          HapticFeedback.lightImpact();
+          ref.read(bankSyncProvider.notifier).deleteSingleCaptured(item);
         },
         onEdit: _editSavedExpense,
         onDismiss: () {
@@ -562,6 +590,7 @@ class _SavedItemsCard extends StatelessWidget {
     required this.items,
     required this.onUndo,
     required this.onEdit,
+    this.onDeleteItem,
     this.headerLabel,
     this.onDismiss,
   });
@@ -570,6 +599,7 @@ class _SavedItemsCard extends StatelessWidget {
   final List<ExpenseItem> items;
   final VoidCallback onUndo;
   final ValueChanged<ExpenseItem> onEdit;
+  final ValueChanged<ExpenseItem>? onDeleteItem;
   final VoidCallback? onDismiss;
 
   @override
@@ -696,6 +726,22 @@ class _SavedItemsCard extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                if (onDeleteItem != null)
+                                  IconButton(
+                                    onPressed: () => onDeleteItem!(item),
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                    tooltip: 'Borrar',
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -709,13 +755,14 @@ class _SavedItemsCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(
+              TextButton.icon(
                 onPressed: onUndo,
+                icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                label: Text(isMultiple ? 'Borrar todo' : 'Borrar'),
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   foregroundColor: scheme.onSurfaceVariant,
                 ),
-                child: const Text('Deshacer'),
               ),
               const SizedBox(width: 4),
               TextButton(

@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.6.2] - 2026-12-31
+
+### Agregado
+- **Botón Borrar al registrar gastos e ingresos:**
+  - Durante el dictado por voz en vivo: botón **Borrar** para cancelar el registro al instante sin guardar nada.
+  - En la tarjeta de confirmación (voz o captura bancaria): botón **Borrar** / **Borrar todo**, más botón de papelera por movimiento cuando dictas varios a la vez.
+  - En el formulario de **Nuevo gasto / ingreso** y **Editar gasto / ingreso**: botones para limpiar monto y descripción en un toque, botón **Borrar / Cancelar** al lado de **Guardar**, y borrado con opción **Deshacer** al editar.
+
 ## [1.6.1] - 2026-12-31
 
 ### Agregado
