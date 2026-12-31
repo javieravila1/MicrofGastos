@@ -154,6 +154,29 @@ class ExpenseRepository {
     return rows.isNotEmpty;
   }
 
+  Future<ExpenseItem?> getExpenseById(int id) async {
+    final query = _db.select(_db.expenses)
+      ..where((t) => t.id.equals(id))
+      ..limit(1);
+    final row = await query.getSingleOrNull();
+    return row == null ? null : _mapRow(row);
+  }
+
+  Future<ExpenseItem?> getLatestBankExpense() async {
+    final query = _db.select(_db.expenses)
+      ..where(
+        (t) =>
+            t.source.isNotValue(MovementSource.voice.storageKey) &
+            t.source.isNotValue(MovementSource.manual.storageKey),
+      )
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+      ])
+      ..limit(1);
+    final row = await query.getSingleOrNull();
+    return row == null ? null : _mapRow(row);
+  }
+
   Future<ExpenseItem> insertExpense(ExpenseDraft draft) async {
     final now = DateTime.now();
     final id = await _db

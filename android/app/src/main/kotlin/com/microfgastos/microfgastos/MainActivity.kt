@@ -37,6 +37,8 @@ class MainActivity : FlutterFragmentActivity() {
 
         const val EXTRA_QUICK_BANK_ID = "extra_quick_bank_id"
         const val EXTRA_QUICK_BANK_TYPE = "extra_quick_bank_type"
+        const val EXTRA_EDIT_EXPENSE_ID = "extra_edit_expense_id"
+        const val EXTRA_OPEN_LATEST_CAPTURED = "extra_open_latest_captured"
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -117,8 +119,26 @@ class MainActivity : FlutterFragmentActivity() {
                     "syncConfig" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: true
                         val packages = call.argument<List<String>>("packages") ?: emptyList()
-                        PendingBankEventStore.updateConfig(applicationContext, enabled, packages)
+                        val smsEmailEnabled = call.argument<Boolean>("smsEmailEnabled") ?: true
+                        PendingBankEventStore.updateConfig(
+                            applicationContext,
+                            enabled,
+                            packages,
+                            smsEmailEnabled,
+                        )
                         result.success(null)
+                    }
+                    "showCapturedNotification" -> {
+                        val title = call.argument<String>("title") ?: "Movimiento guardado"
+                        val body = call.argument<String>("body") ?: "Toca para editar nombre o categoría"
+                        val expenseId = call.argument<Int>("expenseId") ?: -1
+                        val shown = BankNotificationListenerService.showCapturedBankNotification(
+                            context = applicationContext,
+                            title = title,
+                            body = body,
+                            expenseId = expenseId,
+                        )
+                        result.success(shown)
                     }
                     "drainPendingEvents" -> {
                         val events = PendingBankEventStore.drainAll(applicationContext)
@@ -189,7 +209,23 @@ class MainActivity : FlutterFragmentActivity() {
     private fun handleIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
 
-        // A. Toque en notificación rápida "Envío en Nequi detectado" (sin monto en push).
+        // A. Toque en notificación de movimiento bancario ya detectado ("Toca para nombrar/revisar").
+        val editExpenseId = incoming.getIntExtra(EXTRA_EDIT_EXPENSE_ID, -1)
+        val openLatestCaptured = incoming.getBooleanExtra(EXTRA_OPEN_LATEST_CAPTURED, false)
+        if (editExpenseId > 0 || openLatestCaptured) {
+            incoming.removeExtra(EXTRA_EDIT_EXPENSE_ID)
+            incoming.removeExtra(EXTRA_OPEN_LATEST_CAPTURED)
+            BankNotificationListenerService.cancelCapturedNotification(applicationContext)
+            emitReceiptPayload(
+                mapOf(
+                    "kind" to "edit_captured",
+                    "expenseId" to editExpenseId,
+                )
+            )
+            return
+        }
+
+        // B. Toque en notificación rápida "Envío en Nequi detectado" (sin monto en push).
         val quickBankId = incoming.getStringExtra(EXTRA_QUICK_BANK_ID)
         if (!quickBankId.isNullOrBlank()) {
             val quickType = incoming.getStringExtra(EXTRA_QUICK_BANK_TYPE) ?: "expense"

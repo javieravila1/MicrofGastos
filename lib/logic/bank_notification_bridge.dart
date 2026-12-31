@@ -90,14 +90,33 @@ class BankNotificationBridge {
   Future<void> syncConfig({
     required bool enabled,
     required List<String> packages,
+    bool smsEmailEnabled = true,
   }) async {
     if (!isSupported) return;
     try {
       await _methodChannel.invokeMethod<void>('syncConfig', {
         'enabled': enabled,
         'packages': packages,
+        'smsEmailEnabled': smsEmailEnabled,
       });
     } catch (_) {}
+  }
+
+  Future<bool> showCapturedNotification({
+    required String title,
+    required String body,
+    int expenseId = -1,
+  }) async {
+    if (!isSupported) return false;
+    try {
+      final shown = await _methodChannel.invokeMethod<bool>(
+        'showCapturedNotification',
+        {'title': title, 'body': body, 'expenseId': expenseId},
+      );
+      return shown ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<List<RawBankNotification>> drainPendingEvents() async {

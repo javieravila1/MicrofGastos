@@ -16,6 +16,7 @@ class BankSyncState {
     this.hasPermission = false,
     this.isListenerConnected = false,
     this.captureEnabled = true,
+    this.smsEmailCaptureEnabled = true,
     this.mode = BankCaptureMode.automatic,
     this.enabledBanks = const {BankConnector.nequi},
     this.recentlyCaptured = const [],
@@ -25,6 +26,7 @@ class BankSyncState {
   final bool hasPermission;
   final bool isListenerConnected;
   final bool captureEnabled;
+  final bool smsEmailCaptureEnabled;
   final BankCaptureMode mode;
   final Set<BankConnector> enabledBanks;
 
@@ -49,6 +51,7 @@ class BankSyncState {
     bool? hasPermission,
     bool? isListenerConnected,
     bool? captureEnabled,
+    bool? smsEmailCaptureEnabled,
     BankCaptureMode? mode,
     Set<BankConnector>? enabledBanks,
     List<ExpenseItem>? recentlyCaptured,
@@ -58,6 +61,8 @@ class BankSyncState {
       hasPermission: hasPermission ?? this.hasPermission,
       isListenerConnected: isListenerConnected ?? this.isListenerConnected,
       captureEnabled: captureEnabled ?? this.captureEnabled,
+      smsEmailCaptureEnabled:
+          smsEmailCaptureEnabled ?? this.smsEmailCaptureEnabled,
       mode: mode ?? this.mode,
       enabledBanks: enabledBanks ?? this.enabledBanks,
       recentlyCaptured: recentlyCaptured ?? this.recentlyCaptured,
@@ -79,6 +84,7 @@ class BankSimulationOutcome {
 
 class BankSyncNotifier extends Notifier<BankSyncState> {
   static const _prefEnabled = 'bank_capture_enabled';
+  static const _prefSmsEmail = 'bank_capture_sms_email';
   static const _prefMode = 'bank_capture_mode';
   static const _prefBanks = 'bank_capture_banks';
 
@@ -99,10 +105,12 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     final repo = ref.read(expenseRepositoryProvider);
 
     final enabledRaw = await repo.getPreference(_prefEnabled);
+    final smsEmailRaw = await repo.getPreference(_prefSmsEmail);
     final modeRaw = await repo.getPreference(_prefMode);
     final banksRaw = await repo.getPreference(_prefBanks);
 
     final captureEnabled = enabledRaw == null ? true : enabledRaw == 'true';
+    final smsEmailEnabled = smsEmailRaw == null ? true : smsEmailRaw == 'true';
     final mode = BankCaptureMode.fromStorageKey(modeRaw);
     final enabledBanks = _decodeBanks(banksRaw);
     final hasPermission = await _bridge.isNotificationAccessGranted();
@@ -119,6 +127,7 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
       hasPermission: hasPermission,
       isListenerConnected: isConnected,
       captureEnabled: captureEnabled,
+      smsEmailCaptureEnabled: smsEmailEnabled,
       mode: mode,
       enabledBanks: enabledBanks,
     );
@@ -178,6 +187,14 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     await ref
         .read(expenseRepositoryProvider)
         .setPreference(_prefEnabled, enabled.toString());
+    await _syncNativeConfig();
+  }
+
+  Future<void> setSmsEmailCaptureEnabled(bool enabled) async {
+    state = state.copyWith(smsEmailCaptureEnabled: enabled);
+    await ref
+        .read(expenseRepositoryProvider)
+        .setPreference(_prefSmsEmail, enabled.toString());
     await _syncNativeConfig();
   }
 
@@ -281,6 +298,24 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
             ].take(5).toList(),
           );
         }
+
+        // Mostrar confirmación discreta con toque directo para renombrar/categorizar
+        // (ej. cambiar "Envío Nequi" por "Batido de prote" en 1 toque).
+        final latest = captured.last;
+        final amt = latest.isIncome
+            ? formatCopSigned(latest.amount)
+            : formatCop(latest.amount);
+        unawaited(
+          _bridge.showCapturedNotification(
+            title: latest.isPending
+                ? 'Por confirmar: $amt · ${latest.source.label}'
+                : '✓ $amt · ${latest.description}',
+            body: latest.isPending
+                ? 'Toca para ponerle nombre y guardar.'
+                : 'Guardado (${latest.category.label}) · Toca para cambiar nombre o categoría.',
+            expenseId: latest.id,
+          ),
+        );
       }
       return captured.length;
     } finally {
@@ -423,7 +458,11 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
     for (final bank in state.enabledBanks) {
       packages.addAll(bank.packageNames);
     }
-    await _bridge.syncConfig(enabled: state.captureEnabled, packages: packages);
+    await _bridge.syncConfig(
+      enabled: state.captureEnabled,
+      packages: packages,
+      smsEmailEnabled: state.smsEmailCaptureEnabled,
+    );
   }
 
   Set<BankConnector> _decodeBanks(String? raw) {

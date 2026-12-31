@@ -375,25 +375,87 @@ void main() {
         expect(res.isAccepted, isFalse);
       });
 
-      test('genera huella SHA-256 idéntica para notificación repetida en el mismo minuto', () {
+      test('genera huella SHA-256 idéntica para notificación push + SMS del mismo movimiento en el mismo minuto', () {
         final a = parser.parse(
           nequi(
-            '¡Te enviaron plata!',
-            'Juan Perez te envió \$50.000 a tu Nequi',
+            '¡Envío exitoso!',
+            'Te contamos que el envío de plata por \$8.000 fue exitoso. Puedes revisar en tus movimientos el detalle del envío.',
             at: DateTime(2026, 12, 31, 14, 20, 5),
           ),
         );
         final b = parser.parse(
-          nequi(
-            '¡Te enviaron plata!',
-            'Juan Perez te envió \$50.000 a tu Nequi',
-            at: DateTime(2026, 12, 31, 14, 20, 45),
+          RawBankNotification(
+            packageName: 'com.google.android.apps.messaging',
+            title: '85954',
+            body: 'Nequi: Te contamos que el envío de plata por \$8.000 fue exitoso. Puedes revisar en tus movimientos el detalle del envío.',
+            timestamp: DateTime(2026, 12, 31, 14, 20, 45),
           ),
         );
 
         expect(a.isAccepted, isTrue);
         expect(b.isAccepted, isTrue);
+        expect(a.bank, BankConnector.nequi);
+        expect(b.bank, BankConnector.nequi);
+        expect(a.amount, 8000);
+        expect(b.amount, 8000);
+        expect(a.description, 'Envío Nequi');
+        expect(b.description, 'Envío Nequi');
         expect(a.fingerprint, equals(b.fingerprint));
+      });
+
+      test('captura alertas reales de SMS/Gmail de Bre-B, Bancolombia y Daviplata e ignora SMS personales', () {
+        final brebGmail = parser.parse(
+          RawBankNotification(
+            packageName: 'com.google.android.gm',
+            title: 'Nequi · Confirmación Bre-B',
+            body: 'Tu pago por Bre-B de \$12.000 fue exitoso.',
+            timestamp: ts,
+          ),
+        );
+        expect(brebGmail.isAccepted, isTrue);
+        expect(brebGmail.bank, BankConnector.nequi);
+        expect(brebGmail.type, MovementType.expense);
+        expect(brebGmail.amount, 12000);
+        expect(brebGmail.description, 'Envío Bre-B Nequi');
+
+        final bancolombiaSms = parser.parse(
+          RawBankNotification(
+            packageName: 'com.google.android.apps.messaging',
+            title: '890199',
+            body: 'Bancolombia le informa Compra por \$45.000 en D1 16:20. T.Deb *1234.',
+            timestamp: ts,
+          ),
+        );
+        expect(bancolombiaSms.isAccepted, isTrue);
+        expect(bancolombiaSms.bank, BankConnector.bancolombia);
+        expect(bancolombiaSms.type, MovementType.expense);
+        expect(bancolombiaSms.amount, 45000);
+        expect(bancolombiaSms.description, 'D1');
+        expect(bancolombiaSms.category, ExpenseCategory.mercado);
+
+        final daviplataSms = parser.parse(
+          RawBankNotification(
+            packageName: 'com.android.mms',
+            title: 'DaviPlata',
+            body: 'DaviPlata: Paso plata exitoso por \$30.000 a MARIA LOPEZ.',
+            timestamp: ts,
+          ),
+        );
+        expect(daviplataSms.isAccepted, isTrue);
+        expect(daviplataSms.bank, BankConnector.daviplata);
+        expect(daviplataSms.type, MovementType.expense);
+        expect(daviplataSms.amount, 30000);
+        expect(daviplataSms.description, 'MARIA LOPEZ');
+
+        final personalSms = parser.parse(
+          RawBankNotification(
+            packageName: 'com.google.android.apps.messaging',
+            title: 'Mamá',
+            body: 'Hola hijo te envié \$50.000 ahorita',
+            timestamp: ts,
+          ),
+        );
+        expect(personalSms.isAccepted, isFalse);
       });
     },
   );

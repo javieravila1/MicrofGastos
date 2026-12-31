@@ -348,6 +348,35 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
                   ),
                 ),
                 Divider(height: 1, color: scheme.outlineVariant),
+                SwitchListTile(
+                  value: sync.smsEmailCaptureEnabled,
+                  onChanged: (value) {
+                    HapticFeedback.selectionClick();
+                    ref
+                        .read(bankSyncProvider.notifier)
+                        .setSmsEmailCaptureEnabled(value);
+                  },
+                  title: Text(
+                    'Leer SMS y correos de bancos (Bre-B)',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Captura alertas SMS/Gmail de Bre-B, Nequi y tus bancos activos; ignora chats y correos personales',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                ),
+                Divider(height: 1, color: scheme.outlineVariant),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
@@ -533,6 +562,14 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
                         bank: BankConnector.nequi,
                         title: '¡Te enviaron plata!',
                         body: 'Juan Perez te envió \$50.000 a tu Nequi',
+                      ),
+                    ),
+                    _QuickTestChip(
+                      label: 'Bre-B SMS \$8.000',
+                      onTap: () => _runSimulation(
+                        bank: BankConnector.nequi,
+                        title: 'Nequi · SMS',
+                        body: 'Te contamos que el envío de plata por \$8.000 fue exitoso. Puedes revisar en tus movimientos el detalle del envío.',
                       ),
                     ),
                     _QuickTestChip(

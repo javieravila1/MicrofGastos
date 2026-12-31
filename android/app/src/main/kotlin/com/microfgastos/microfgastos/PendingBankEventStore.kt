@@ -7,12 +7,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Cola persistente local (hilo-segura) para notificaciones bancarias capturadas
- * por [BankNotificationListenerService] incluso cuando Flutter está cerrado.
+ * Cola persistente local (hilo-segura) para notificaciones bancarias (y SMS/correos
+ * estrictamente filtrados de bancos colombianos) capturadas por
+ * [BankNotificationListenerService] incluso cuando Flutter está cerrado.
  */
 object PendingBankEventStore {
     private const val PREFS_NAME = "microfgastos_bank_capture"
     private const val KEY_ENABLED = "capture_enabled"
+    private const val KEY_SMS_EMAIL_ENABLED = "sms_email_capture_enabled"
     private const val KEY_ALLOWED_PACKAGES = "allowed_packages"
     private const val KEY_PENDING_EVENTS = "pending_events_json"
     private const val MAX_QUEUE_SIZE = 100
@@ -20,9 +22,27 @@ object PendingBankEventStore {
     private val lock = Any()
     private val defaultPackages = setOf("com.nequi.MobileApp")
 
+    val smsAndEmailPackages = setOf(
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        "com.miui.mms",
+        "com.xiaomi.mms",
+        "com.samsung.android.messaging",
+        "com.android.messaging",
+        "com.google.android.gm",
+        "com.microsoft.office.outlook",
+        "com.samsung.android.email.provider",
+        "com.xiaomi.mail",
+    )
+
     fun isCaptureEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_ENABLED, true)
+    }
+
+    fun isSmsEmailCaptureEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_SMS_EMAIL_ENABLED, true)
     }
 
     fun getAllowedPackages(context: Context): Set<String> {
@@ -31,11 +51,17 @@ object PendingBankEventStore {
         return saved ?: defaultPackages
     }
 
-    fun updateConfig(context: Context, enabled: Boolean, packages: List<String>) {
+    fun updateConfig(
+        context: Context,
+        enabled: Boolean,
+        packages: List<String>,
+        smsEmailEnabled: Boolean = true,
+    ) {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
                 .putBoolean(KEY_ENABLED, enabled)
+                .putBoolean(KEY_SMS_EMAIL_ENABLED, smsEmailEnabled)
                 .putStringSet(KEY_ALLOWED_PACKAGES, packages.map { it.lowercase() }.toSet())
                 .apply()
         }
@@ -45,6 +71,10 @@ object PendingBankEventStore {
         val allowed = getAllowedPackages(context)
         val lower = packageName.lowercase()
         return allowed.any { it.equals(lower, ignoreCase = true) }
+    }
+
+    fun isSmsOrEmailPackage(packageName: String): Boolean {
+        return smsAndEmailPackages.contains(packageName.lowercase())
     }
 
     fun enqueue(
@@ -148,6 +178,9 @@ object LiveBankEventBus {
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile
     private var listener: ((Map<String, Any>) -> Unit)? = null
+
+    val hasListener: Boolean
+        get() = listener != null
 
     fun setListener(callback: ((Map<String, Any>) -> Unit)?) {
         listener = callback

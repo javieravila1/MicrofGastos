@@ -25,8 +25,19 @@ class RawBankNotification {
   final BankConnector? bankOverride;
   final String? fingerprintOverride;
 
-  BankConnector? get bank =>
-      bankOverride ?? BankConnector.fromPackageName(packageName);
+  BankConnector? get bank {
+    if (bankOverride != null) return bankOverride;
+    final direct = BankConnector.fromPackageName(packageName);
+    if (direct != null) return direct;
+    if (BankConnector.isSmsOrEmailPackage(packageName)) {
+      return BankConnector.inferFromSmsOrEmail(
+        normalizeSpanishText(combinedText),
+      );
+    }
+    return null;
+  }
+
+  bool get isFromSmsOrEmail => BankConnector.isSmsOrEmailPackage(packageName);
 
   String get combinedText => '$title $body'.trim();
 }
@@ -153,6 +164,7 @@ class BankNotificationParser {
     'recibiste una transferencia',
     'transferencia recibida',
     'transferencia bre-b recibida',
+    'transferencia bre b recibida',
     'abono a tu cuenta',
     'abono recibido',
     'abono por',
@@ -183,7 +195,14 @@ class BankNotificationParser {
     'transferencia aprobada',
     'transferencia realizada',
     'transferencia enviada',
+    'transferencia por ',
+    'transferencia de ',
     'transferencia bre-b enviada',
+    'transferencia bre b enviada',
+    'te contamos que el envio de plata',
+    'el envio de plata por',
+    'paso plata exitoso',
+    'paso de plata exitoso',
     'hiciste un envio',
     'hiciste una transferencia',
     'hiciste un pago',
@@ -194,12 +213,14 @@ class BankNotificationParser {
     'tu envio de',
     'tu envio por',
     'tu pago de',
+    'tu pago por',
     'tu transferencia de',
     'envio de ',
     'pagaste',
     'pago exitoso',
     'pago aprobado',
     'pago realizado',
+    'pago por ',
     'pago por pse',
     'pagaste por pse',
     'compra aprobada',
@@ -213,6 +234,7 @@ class BankNotificationParser {
     'retiro exitoso',
     'retiro en cajero',
     'retiro de ',
+    'retiro por ',
     'debito a tu cuenta',
     'debito automatico',
     'debitamos',
@@ -416,7 +438,8 @@ class BankNotificationParser {
   }
 
   /// Genera una huella SHA-256 estable dentro de una ventana de 2 minutos
-  /// para evitar duplicados si Android re-entrega la misma notificación.
+  /// para evitar duplicados si Android re-entrega la misma alerta o si el banco
+  /// envía a la vez notificación push + SMS/correo por el mismo movimiento.
   static String computeFingerprint({
     required BankConnector bank,
     required MovementType type,
@@ -425,8 +448,7 @@ class BankNotificationParser {
     required DateTime timestamp,
   }) {
     final twoMinuteBucket = timestamp.millisecondsSinceEpoch ~/ 120000;
-    final payload =
-        '${bank.id}|${type.name}|$amount|$normalizedBody|$twoMinuteBucket';
+    final payload = '${bank.id}|${type.name}|$amount|$twoMinuteBucket';
     return sha256.convert(utf8.encode(payload)).toString();
   }
 
@@ -562,7 +584,7 @@ class BankNotificationParser {
 
     // Patrón 1: "Compra ... en D1" / "Pagaste $14.500 en Rappi"
     final afterEn = RegExp(
-      r'\ben\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9][A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s\.\-&\*]{1,42}?)(?:\s+(?:por\s+|con\s+|el\s+\d|desde\s+|tu\s+)|[.,!]|$)',
+      r'\ben\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9][A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s\.\-&\*]{1,42}?)(?:\s+(?:por\s+|con\s+|el\s+\d|desde\s+|tu\s+|\d{1,2}:\d{2})|[.,!]|$)',
       caseSensitive: false,
     ).firstMatch(source);
     if (afterEn != null) {
@@ -574,7 +596,7 @@ class BankNotificationParser {
 
     // Patrón 2: "Enviaste $25.000 a Carlos Gomez" / "Pagaste $85.000 por PSE a Enel"
     final afterA = RegExp(
-      r'\ba\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9][A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s\.\-&]{1,42}?)(?:\s+(?:por\s+|con\s+|desde\s+|el\s+\d|en\s+)|[.,!]|$)',
+      r'\ba\s+([A-ZÁÉÍÓÚÑa-záéíóúñ0-9][A-ZÁÉÍÓÚÑa-záéíóúñ0-9\s\.\-&]{1,42}?)(?:\s+(?:por\s+|con\s+|desde\s+|el\s+\d|en\s+|\d{1,2}:\d{2})|[.,!]|$)',
       caseSensitive: false,
     ).firstMatch(source);
     if (afterA != null) {
@@ -584,6 +606,11 @@ class BankNotificationParser {
       }
     }
 
+    if (norm.contains('bre-b') ||
+        norm.contains('bre b') ||
+        norm.contains('breb')) {
+      return 'Envío Bre-B ${bank.displayName}';
+    }
     if (norm.contains('pse')) return 'Pago PSE ${bank.displayName}';
     if (norm.contains('qr')) return 'Pago QR ${bank.displayName}';
     if (norm.contains('tarjeta')) return 'Compra tarjeta ${bank.displayName}';
@@ -652,13 +679,17 @@ class BankNotificationParser {
       'tu nequi',
       'nequi',
       'tu cuenta',
+      'tus movimientos',
+      'tus movimientos el detalle del envio',
       'cajero',
       'corresponsal',
       'efectivo',
       'linea',
       'internet',
     };
-    return generic.contains(norm) || norm.length < 2;
+    return generic.contains(norm) ||
+        norm.startsWith('tus movimientos') ||
+        norm.length < 2;
   }
 
   bool _looksLikePersonTransfer(String normalizedFull) {

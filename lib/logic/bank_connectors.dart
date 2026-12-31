@@ -55,12 +55,70 @@ enum BankConnector {
   final List<String> packageNames;
   final bool enabledByDefault;
 
+  static const Set<String> smsAndEmailPackages = {
+    'com.google.android.apps.messaging',
+    'com.android.mms',
+    'com.miui.mms',
+    'com.xiaomi.mms',
+    'com.samsung.android.messaging',
+    'com.android.messaging',
+    'com.google.android.gm',
+    'com.microsoft.office.outlook',
+    'com.samsung.android.email.provider',
+    'com.xiaomi.mail',
+  };
+
+  static bool isSmsOrEmailPackage(String packageName) {
+    return smsAndEmailPackages.contains(packageName.trim().toLowerCase());
+  }
+
   static BankConnector? fromPackageName(String packageName) {
     final lower = packageName.trim().toLowerCase();
     for (final bank in values) {
       for (final pkg in bank.packageNames) {
         if (pkg.toLowerCase() == lower) return bank;
       }
+    }
+    return null;
+  }
+
+  /// Infiera el banco colombiano desde el texto de un SMS o correo electrónico
+  /// (por ejemplo alertas de Bre-B, Nequi, Bancolombia, Daviplata, Nu o Lulo).
+  static BankConnector? inferFromSmsOrEmail(String normalizedText) {
+    if (normalizedText.contains('nequi') ||
+        normalizedText.contains('te contamos que el envio de plata por') ||
+        normalizedText.contains(
+          'puedes revisar en tus movimientos el detalle del envio',
+        ) ||
+        normalizedText.contains('85954') ||
+        normalizedText.contains('87400')) {
+      return BankConnector.nequi;
+    }
+    if (normalizedText.contains('bancolombia') ||
+        normalizedText.contains('a la mano') ||
+        normalizedText.contains('890199')) {
+      return BankConnector.bancolombia;
+    }
+    if (normalizedText.contains('daviplata') ||
+        normalizedText.contains('davivienda') ||
+        normalizedText.contains('85540')) {
+      return BankConnector.daviplata;
+    }
+    if (normalizedText.contains('lulo bank') ||
+        normalizedText.contains('lulobank')) {
+      return BankConnector.lulo;
+    }
+    if (normalizedText.contains('nubank') ||
+        normalizedText.contains('nu colombia') ||
+        normalizedText.contains('cuenta nu') ||
+        normalizedText.contains('tarjeta nu')) {
+      return BankConnector.nu;
+    }
+    // Bre-B sin marca de otro banco: asociar por defecto a Nequi.
+    if (normalizedText.contains('bre-b') ||
+        normalizedText.contains('bre b') ||
+        normalizedText.contains('breb')) {
+      return BankConnector.nequi;
     }
     return null;
   }

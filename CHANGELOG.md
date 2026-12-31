@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.7.0] - 2026-12-31
+
+### Agregado
+- **Captura automática de SMS y correos bancarios (Bre-B, Nequi, Bancolombia, Daviplata, Nu y Lulo):** lee las notificaciones de Google Messages, Mensajes y Gmail **únicamente** cuando provienen de bancos colombianos o Bre-B (descartando en RAM todo chat o correo personal), sin pedir permisos invasivos de `READ_SMS` ni configurar atajos manuales.
+- **Soporte exacto de alertas Bre-B / Nequi / Bancolombia / Daviplata:** reconoce `"Te contamos que el envío de plata por $X fue exitoso"`, compras/transferencias SMS de Bancolombia y pasos de plata Daviplata, con deduplicación cruzada Push + SMS en ventana de 2 minutos.
+- **Aviso con toque directo para nombrar o revisar:** al capturar un movimiento bancario o Bre-B, muestra una notificación limpia (`✓ $8.000 · Envío Nequi`) que al tocarla abre directo la hoja de edición para ponerle el nombre o categoría en 1 toque.
+- Interruptor **"Leer SMS y correos de bancos (Bre-B)"** y chip de prueba `Bre-B SMS $8.000` en **Cuenta y conexiones**.
+
 ## [1.6.3] - 2026-12-31
 
 ### Cambiado

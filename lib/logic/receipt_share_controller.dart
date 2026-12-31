@@ -33,17 +33,24 @@ class ReceiptShareState {
   const ReceiptShareState({
     this.isProcessing = false,
     this.pendingQuickEntry,
+    this.pendingEditItem,
+    this.pendingEditRequestId = 0,
     this.feedbackMessage,
   });
 
   final bool isProcessing;
   final QuickBankEntryRequest? pendingQuickEntry;
+  final ExpenseItem? pendingEditItem;
+  final int pendingEditRequestId;
   final String? feedbackMessage;
 
   ReceiptShareState copyWith({
     bool? isProcessing,
     QuickBankEntryRequest? pendingQuickEntry,
     bool clearQuickEntry = false,
+    ExpenseItem? pendingEditItem,
+    int? pendingEditRequestId,
+    bool clearEditItem = false,
     String? feedbackMessage,
     bool clearFeedback = false,
   }) {
@@ -52,6 +59,10 @@ class ReceiptShareState {
       pendingQuickEntry: clearQuickEntry
           ? null
           : (pendingQuickEntry ?? this.pendingQuickEntry),
+      pendingEditItem: clearEditItem
+          ? null
+          : (pendingEditItem ?? this.pendingEditItem),
+      pendingEditRequestId: pendingEditRequestId ?? this.pendingEditRequestId,
       feedbackMessage: clearFeedback
           ? null
           : (feedbackMessage ?? this.feedbackMessage),
@@ -111,6 +122,12 @@ class ReceiptShareNotifier extends Notifier<ReceiptShareState> {
     }
   }
 
+  void consumeEditItem() {
+    if (state.pendingEditItem != null) {
+      state = state.copyWith(clearEditItem: true);
+    }
+  }
+
   void clearFeedback() {
     if (state.feedbackMessage != null) {
       state = state.copyWith(clearFeedback: true);
@@ -119,6 +136,22 @@ class ReceiptShareNotifier extends Notifier<ReceiptShareState> {
 
   Future<void> _handlePayload(Map<dynamic, dynamic> raw) async {
     final kind = (raw['kind'] as String?) ?? '';
+
+    if (kind == 'edit_captured') {
+      final expenseId = (raw['expenseId'] as num?)?.toInt() ?? -1;
+      await ref.read(bankSyncProvider.notifier).drainNativeQueue();
+      final repo = ref.read(expenseRepositoryProvider);
+      final item = expenseId > 0
+          ? await repo.getExpenseById(expenseId)
+          : await repo.getLatestBankExpense();
+      if (item != null) {
+        state = state.copyWith(
+          pendingEditItem: item,
+          pendingEditRequestId: ++_requestCounter,
+        );
+      }
+      return;
+    }
 
     if (kind == 'quick_prompt') {
       final bankId = (raw['bankId'] as String?) ?? 'nequi';

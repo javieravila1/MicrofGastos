@@ -118,6 +118,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           _openQuickBankEntry(quick);
         });
       }
+      final editItem = next.pendingEditItem;
+      if (editItem != null &&
+          next.pendingEditRequestId != prev?.pendingEditRequestId) {
+        ref.read(receiptShareProvider.notifier).consumeEditItem();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _editSavedExpense(editItem);
+        });
+      }
       final msg = next.feedbackMessage;
       if (msg != null && msg != prev?.feedbackMessage && mounted) {
         ref.read(receiptShareProvider.notifier).clearFeedback();
