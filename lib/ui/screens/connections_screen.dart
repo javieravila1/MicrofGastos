@@ -179,6 +179,10 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
               HapticFeedback.selectionClick();
               ref.read(appLockProvider.notifier).setBiometricEnabled(enabled);
             },
+            onSelectTimeout: (timeout) {
+              HapticFeedback.selectionClick();
+              ref.read(appLockProvider.notifier).setLockTimeout(timeout);
+            },
             onLockNow: () {
               HapticFeedback.selectionClick();
               ref.read(appLockProvider.notifier).lockNow();
@@ -1600,11 +1604,13 @@ class _BiometricSecuritySection extends StatelessWidget {
   const _BiometricSecuritySection({
     required this.lock,
     required this.onToggle,
+    required this.onSelectTimeout,
     required this.onLockNow,
   });
 
   final AppLockState lock;
   final ValueChanged<bool> onToggle;
+  final ValueChanged<AppLockTimeout> onSelectTimeout;
   final VoidCallback onLockNow;
 
   @override
@@ -1654,9 +1660,11 @@ class _BiometricSecuritySection extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      lock.biometricAvailable
-                          ? 'Pide tu huella dactilar o PIN del teléfono al abrir la app.'
-                          : 'Registra una huella o PIN en Ajustes de Android para activarlo.',
+                      !lock.biometricAvailable
+                          ? 'Registra una huella o PIN en Ajustes de Android para activarlo.'
+                          : lock.biometricEnabled
+                          ? 'Activo · Pide huella ${lock.timeout.label.toLowerCase()}.'
+                          : 'Desactivado: entras directo al micrófono sin pedir huella.',
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.35,
@@ -1675,6 +1683,47 @@ class _BiometricSecuritySection extends StatelessWidget {
             ],
           ),
           if (lock.biometricEnabled) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Frecuencia',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: AppLockTimeout.values.map((t) {
+                final selected = lock.timeout == t;
+                return GestureDetector(
+                  onTap: () => onSelectTimeout(t),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected ? scheme.primary : scheme.surface,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      t.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected ? scheme.onPrimary : scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,

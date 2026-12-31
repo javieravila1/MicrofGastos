@@ -86,6 +86,19 @@ class _BiometricLockScreenState extends ConsumerState<BiometricLockScreen> {
                       : 'Desbloquear con huella',
                 ),
               ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: lock.isAuthenticating
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        ref.read(appLockProvider.notifier).unlockAndDisable();
+                      },
+                style: TextButton.styleFrom(
+                  foregroundColor: scheme.onSurfaceVariant,
+                ),
+                child: const Text('Desactivar huella para no pedirla más'),
+              ),
             ],
           ),
         ),

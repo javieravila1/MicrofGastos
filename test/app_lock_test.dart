@@ -41,11 +41,12 @@ class _FakePrefsRepository implements ExpenseRepository {
 }
 
 void main() {
-  group('AppLockNotifier · bloqueo por huella dactilar', () {
+  group('AppLockNotifier · bloqueo por huella dactilar inteligente', () {
     test(
-      'requiere confirmación de huella al activar y persiste preferencia',
+      'migra y desactiva el bloqueo anterior que pedía huella en cada entrada',
       () async {
-        final repo = _FakePrefsRepository();
+        final repo = _FakePrefsRepository()
+          ..prefs[AppLockNotifier.legacyPrefBiometricEnabled] = 'true';
         final bridge = _FakeBiometricBridge(available: true, authResult: true);
         final container = ProviderContainer(
           overrides: [
@@ -56,25 +57,18 @@ void main() {
         addTearDown(container.dispose);
 
         await container.read(appLockProvider.notifier).initialize();
+        expect(
+          repo.prefs[AppLockNotifier.legacyPrefBiometricEnabled],
+          equals('false'),
+        );
         expect(container.read(appLockProvider).biometricEnabled, isFalse);
         expect(container.read(appLockProvider).isLocked, isFalse);
-
-        final enabled = await container
-            .read(appLockProvider.notifier)
-            .setBiometricEnabled(true);
-        expect(enabled, isTrue);
-        expect(bridge.authCalls, 1);
-        expect(
-          repo.prefs[AppLockNotifier.prefBiometricEnabled],
-          equals('true'),
-        );
-        expect(container.read(appLockProvider).biometricEnabled, isTrue);
       },
     );
 
-    test('no activa si el usuario cancela la huella', () async {
+    test('requiere confirmación de huella al activar y usa intervalo de 15 min por defecto', () async {
       final repo = _FakePrefsRepository();
-      final bridge = _FakeBiometricBridge(available: true, authResult: false);
+      final bridge = _FakeBiometricBridge(available: true, authResult: true);
       final container = ProviderContainer(
         overrides: [
           expenseRepositoryProvider.overrideWithValue(repo),
@@ -83,20 +77,32 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await container.read(appLockProvider.notifier).initialize();
+      final t0 = DateTime(2026, 12, 31, 16, 0);
+      await container.read(appLockProvider.notifier).initialize(now: t0);
+      expect(container.read(appLockProvider).biometricEnabled, isFalse);
+      expect(container.read(appLockProvider).isLocked, isFalse);
+
       final enabled = await container
           .read(appLockProvider.notifier)
-          .setBiometricEnabled(true);
-      expect(enabled, isFalse);
-      expect(container.read(appLockProvider).biometricEnabled, isFalse);
-      expect(repo.prefs[AppLockNotifier.prefBiometricEnabled], isNull);
+          .setBiometricEnabled(true, now: t0);
+      expect(enabled, isTrue);
+      expect(bridge.authCalls, 1);
+      expect(repo.prefs[AppLockNotifier.prefBiometricEnabled], equals('true'));
+      expect(
+        container.read(appLockProvider).timeout,
+        equals(AppLockTimeout.minutes15),
+      );
     });
 
     test(
-      'arranca bloqueada cuando ya estaba activa y desbloquea al validar',
+      'no bloquea en frío dentro de los 15 minutos y sí bloquea después',
       () async {
+        final t0 = DateTime(2026, 12, 31, 16, 0);
         final repo = _FakePrefsRepository()
-          ..prefs[AppLockNotifier.prefBiometricEnabled] = 'true';
+          ..prefs[AppLockNotifier.prefBiometricEnabled] = 'true'
+          ..prefs[AppLockNotifier.prefLastUnlockedMs] = t0
+              .millisecondsSinceEpoch
+              .toString();
         final bridge = _FakeBiometricBridge(available: true, authResult: true);
         final container = ProviderContainer(
           overrides: [
@@ -106,18 +112,64 @@ void main() {
         );
         addTearDown(container.dispose);
 
-        await container.read(appLockProvider.notifier).initialize();
+        await container
+            .read(appLockProvider.notifier)
+            .initialize(now: t0.add(const Duration(minutes: 10)));
+        expect(container.read(appLockProvider).isLocked, isFalse);
+
+        await container
+            .read(appLockProvider.notifier)
+            .initialize(now: t0.add(const Duration(minutes: 16)));
         expect(container.read(appLockProvider).isLocked, isTrue);
 
-        final ok = await container.read(appLockProvider.notifier).unlock();
+        final ok = await container
+            .read(appLockProvider.notifier)
+            .unlock(now: t0.add(const Duration(minutes: 16)));
         expect(ok, isTrue);
         expect(container.read(appLockProvider).isLocked, isFalse);
       },
     );
 
+    test('no bloquea tras pausas cortas y respeta suppressNextLock', () async {
+      final t0 = DateTime(2026, 12, 31, 16, 0);
+      final repo = _FakePrefsRepository()
+        ..prefs[AppLockNotifier.prefBiometricEnabled] = 'true'
+        ..prefs[AppLockNotifier.prefLastUnlockedMs] = t0.millisecondsSinceEpoch
+            .toString();
+      final bridge = _FakeBiometricBridge(available: true, authResult: true);
+      final container = ProviderContainer(
+        overrides: [
+          expenseRepositoryProvider.overrideWithValue(repo),
+          biometricAuthBridgeProvider.overrideWithValue(bridge),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(appLockProvider.notifier);
+      await notifier.initialize(now: t0);
+      expect(container.read(appLockProvider).isLocked, isFalse);
+
+      // Pausa de 5 segundos no debe pedir huella
+      notifier.onAppPaused(now: t0);
+      notifier.onAppResumed(now: t0.add(const Duration(seconds: 5)));
+      expect(container.read(appLockProvider).isLocked, isFalse);
+
+      // Pausa de 16 minutos sí bloquea
+      notifier.onAppPaused(now: t0);
+      notifier.onAppResumed(now: t0.add(const Duration(minutes: 16)));
+      expect(container.read(appLockProvider).isLocked, isTrue);
+
+      await notifier.unlock(now: t0.add(const Duration(minutes: 16)));
+      notifier.suppressNextLock();
+      notifier.onAppPaused(now: t0.add(const Duration(minutes: 16)));
+      notifier.onAppResumed(now: t0.add(const Duration(hours: 2)));
+      expect(container.read(appLockProvider).isLocked, isFalse);
+    });
+
     test(
-      'bloquea al volver de segundo plano y respeta suppressNextLock',
+      'unlockAndDisable verifica la huella una vez y desactiva el bloqueo',
       () async {
+        final t0 = DateTime(2026, 12, 31, 16, 0);
         final repo = _FakePrefsRepository()
           ..prefs[AppLockNotifier.prefBiometricEnabled] = 'true';
         final bridge = _FakeBiometricBridge(available: true, authResult: true);
@@ -130,27 +182,18 @@ void main() {
         addTearDown(container.dispose);
 
         final notifier = container.read(appLockProvider.notifier);
-        await notifier.initialize();
-        await notifier.unlock();
-        expect(container.read(appLockProvider).isLocked, isFalse);
-
-        final t0 = DateTime(2026, 12, 31, 15, 0, 0);
-        // Pausa breve (< 2s) no debe bloquear
-        notifier.onAppPaused(now: t0);
-        notifier.onAppResumed(now: t0.add(const Duration(seconds: 1)));
-        expect(container.read(appLockProvider).isLocked, isFalse);
-
-        // Pausa >= 2s sí debe bloquear
-        notifier.onAppPaused(now: t0);
-        notifier.onAppResumed(now: t0.add(const Duration(seconds: 5)));
+        await notifier.initialize(now: t0);
         expect(container.read(appLockProvider).isLocked, isTrue);
 
-        await notifier.unlock();
-        // Con suppressNextLock (ej. selector de cuenta Google) no bloquea al regresar
-        notifier.suppressNextLock();
-        notifier.onAppPaused(now: t0);
-        notifier.onAppResumed(now: t0.add(const Duration(seconds: 30)));
+        final ok = await notifier.unlockAndDisable();
+        expect(ok, isTrue);
+        expect(bridge.authCalls, 1);
+        expect(container.read(appLockProvider).biometricEnabled, isFalse);
         expect(container.read(appLockProvider).isLocked, isFalse);
+        expect(
+          repo.prefs[AppLockNotifier.prefBiometricEnabled],
+          equals('false'),
+        );
       },
     );
   });

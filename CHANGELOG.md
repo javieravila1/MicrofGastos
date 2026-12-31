@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.6.3] - 2026-12-31
+
+### Cambiado
+- **Bloqueo con huella desactivado por defecto (migración automática):** ya no pide huella cada vez que entras a la app; abre directo al micrófono.
+- **Frecuencia configurable si vuelves a activarlo:** en **Cuenta → Seguridad** puedes elegir **Cada 15 min** (predeterminado), **Cada 1 hora**, **1 vez al día** o **Siempre**, persistiendo el último desbloqueo incluso si cierras la app.
+- **Botón rápido en la pantalla de bloqueo:** opción **"Desactivar huella para no pedirla más"** tras confirmar tu huella una última vez.
+
 ## [1.6.2] - 2026-12-31
 
 ### Agregado
