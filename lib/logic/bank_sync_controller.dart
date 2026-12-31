@@ -209,6 +209,8 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
 
   Future<void> openAutostartSettings() => _bridge.openAutostartSettings();
 
+  Future<bool> testQuickReplyPrompt() => _bridge.testQuickReplyPrompt();
+
   void dismissRecentlyCaptured() {
     if (state.recentlyCaptured.isNotEmpty) {
       state = state.copyWith(recentlyCaptured: const []);
@@ -371,7 +373,8 @@ class BankSyncNotifier extends Notifier<BankSyncState> {
       return null;
     }
 
-    final status = state.mode == BankCaptureMode.reviewFirst
+    final isQuickReply = raw.title.startsWith('__QUICK_REPLY__:');
+    final status = (!isQuickReply && state.mode == BankCaptureMode.reviewFirst)
         ? MovementStatus.pending
         : MovementStatus.confirmed;
 

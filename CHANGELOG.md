@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de **MicrofGastos** se documentan en este archivo.
 
+## [1.6.1] - 2026-12-31
+
+### Agregado
+- **Respuesta directa tipo WhatsApp en la notificación (`RemoteInput` + `QuickReplyBankReceiver`):** cuando Nequi confirma un envío sin monto (*"Tu plata llegó con éxito"*), MicrofGastos muestra al instante un aviso con botón **Anotar monto** para escribir o dictar `"25 mil a Juan"` o `"15000"` **sin abrir la app ni desbloquear**.
+- Botón **Activar y probar respuesta rápida ahora** en **Cuenta y conexiones**.
+- Suite ampliada a **72 pruebas unitarias**.
+
 ## [1.6.0] - 2026-12-31
 
 ### Agregado

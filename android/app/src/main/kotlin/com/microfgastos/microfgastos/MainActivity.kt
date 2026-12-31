@@ -105,6 +105,15 @@ class MainActivity : FlutterFragmentActivity() {
                         openAutostartSettings()
                         result.success(null)
                     }
+                    "testQuickReplyPrompt" -> {
+                        val shown = BankNotificationListenerService.showNoAmountQuickPrompt(
+                            context = applicationContext,
+                            bankId = "nequi",
+                            movementType = "expense",
+                            bypassCooldown = true,
+                        )
+                        result.success(shown)
+                    }
                     "syncConfig" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: true
                         val packages = call.argument<List<String>>("packages") ?: emptyList()

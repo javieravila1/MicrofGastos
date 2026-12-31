@@ -240,18 +240,34 @@ class _ConnectionsScreenState extends ConsumerState<ConnectionsScreen>
               HapticFeedback.selectionClick();
               ref.read(appLockProvider.notifier).suppressNextLock();
               final status = await Permission.notification.request();
-              if (!context.mounted) return;
-              final messenger = ScaffoldMessenger.of(context);
-              messenger.clearSnackBars();
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text(
-                    status.isGranted
-                        ? 'Avisos rápidos activados para envíos Nequi sin monto.'
-                        : 'Puedes activar las notificaciones de MicrofGastos en Ajustes de la app.',
+              if (status.isGranted) {
+                final shown = await ref
+                    .read(bankSyncProvider.notifier)
+                    .testQuickReplyPrompt();
+                if (!context.mounted) return;
+                final messenger = ScaffoldMessenger.of(context);
+                messenger.clearSnackBars();
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      shown
+                          ? '¡Listo! Mira arriba la notificación de prueba y responde un monto ahí mismo.'
+                          : 'Avisos rápidos activados para envíos Nequi sin monto.',
+                    ),
                   ),
-                ),
-              );
+                );
+              } else {
+                if (!context.mounted) return;
+                final messenger = ScaffoldMessenger.of(context);
+                messenger.clearSnackBars();
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Activa las notificaciones de MicrofGastos en Ajustes para recibir la respuesta rápida.',
+                    ),
+                  ),
+                );
+              }
             },
           ),
 
@@ -1542,7 +1558,7 @@ class _NequiReceiptTipCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Envíos en Nequi (comprobante en 1 toque)',
+                  'Respuesta rápida para envíos Nequi (tipo WhatsApp)',
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -1554,7 +1570,7 @@ class _NequiReceiptTipCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Nequi no incluye el monto en su notificación de envío. Al terminar un envío, toca "Compartir → MicrofGastos" en el comprobante para leer monto y persona automáticamente (sin internet).',
+            'Como Nequi no incluye el monto al enviar plata, MicrofGastos te saca un aviso al instante donde respondes ahí mismo (ej: "25 mil a Juan" o "15000") sin abrir la app.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.4,
@@ -1562,14 +1578,12 @@ class _NequiReceiptTipCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          OutlinedButton.icon(
+          FilledButton.icon(
             onPressed: onRequestQuickAlerts,
-            icon: const Icon(Icons.notifications_active_outlined, size: 17),
-            label: const Text(
-              'Activar aviso rápido cuando Nequi omita el monto',
-            ),
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(double.infinity, 40),
+            icon: const Icon(Icons.reply_rounded, size: 17),
+            label: const Text('Activar y probar respuesta rápida ahora'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(double.infinity, 42),
               textStyle: const TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,

@@ -56,6 +56,11 @@
             </intent-filter>
         </service>
 
+        <!-- Receptor local para respuesta directa en notificación ("Anotar monto" sin abrir la app) -->
+        <receiver
+            android:name=".QuickReplyBankReceiver"
+            android:exported="false" />
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

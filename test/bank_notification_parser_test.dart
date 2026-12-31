@@ -265,6 +265,34 @@ void main() {
       expect(r2.amount, 15000);
     });
 
+    test('Respuesta directa en notificación (RemoteInput) entiende monto solo y frases colombianas', () {
+      final onlyAmount = parser.parse(
+        RawBankNotification(
+          packageName: 'com.nequi.MobileApp',
+          title: '__QUICK_REPLY__:nequi:expense',
+          body: '25000',
+          timestamp: ts,
+        ),
+      );
+      expect(onlyAmount.isAccepted, isTrue);
+      expect(onlyAmount.bank, BankConnector.nequi);
+      expect(onlyAmount.type, MovementType.expense);
+      expect(onlyAmount.amount, 25000);
+      expect(onlyAmount.description, 'Envío Nequi');
+
+      final withConcept = parser.parse(
+        RawBankNotification(
+          packageName: 'com.nequi.MobileApp',
+          title: '__QUICK_REPLY__:nequi:expense',
+          body: '18 mil en D1',
+          timestamp: ts,
+        ),
+      );
+      expect(withConcept.isAccepted, isTrue);
+      expect(withConcept.amount, 18000);
+      expect(withConcept.category, ExpenseCategory.mercado);
+    });
+
     test('Lulo Bank: abono recibido', () {
       final res = parser.parse(
         RawBankNotification(

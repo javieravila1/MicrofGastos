@@ -230,6 +230,14 @@ class BankNotificationParser {
     RawBankNotification notification, {
     Map<String, ExpenseCategory> learnedCategories = const {},
   }) {
+    // Respuesta directa escrita/dictada por el usuario desde la notificación ("Anotar monto").
+    if (notification.title.startsWith('__QUICK_REPLY__:')) {
+      return parseQuickReply(
+        notification,
+        learnedCategories: learnedCategories,
+      );
+    }
+
     final bank = notification.bank;
     if (bank == null) {
       return const BankParseResult.ignored(
@@ -311,6 +319,90 @@ class BankNotificationParser {
           normalizedBody: normalizedFull,
           timestamp: notification.timestamp,
         );
+
+    return BankParseResult.accepted(
+      bank: bank,
+      type: type,
+      amount: amount,
+      description: description,
+      category: category,
+      date: notification.timestamp,
+      fingerprint: fingerprint,
+    );
+  }
+
+  /// Interpreta la respuesta rápida enviada directo desde la notificación
+  /// (ej: "25000", "25 mil a Juan", "18 lucas D1") reutilizando el parser colombiano.
+  BankParseResult parseQuickReply(
+    RawBankNotification notification, {
+    Map<String, ExpenseCategory> learnedCategories = const {},
+  }) {
+    final parts = notification.title.split(':');
+    final bank =
+        (parts.length > 1 ? BankConnector.fromId(parts[1]) : null) ??
+        notification.bank ??
+        BankConnector.nequi;
+    final defaultType = parts.length > 2 && parts[2] == 'income'
+        ? MovementType.income
+        : MovementType.expense;
+
+    final rawReply = notification.body.trim();
+    if (rawReply.isEmpty) {
+      return BankParseResult.ignored(
+        bank: bank,
+        ignoreReason: 'Respuesta rápida vacía',
+      );
+    }
+
+    // Reutilizar el intérprete colombiano (entiende "25 mil", "20 lucas", "15.000", etc.).
+    final prefix = defaultType == MovementType.income ? 'recibí ' : 'gasté ';
+    final parsedResult = _categoryResolver.parse(
+      '$prefix$rawReply',
+      referenceDate: notification.timestamp,
+      learnedCategories: learnedCategories,
+    );
+
+    int? amount;
+    String description;
+    ExpenseCategory category;
+    MovementType type = defaultType;
+
+    if (parsedResult.hasExpenses) {
+      final first = parsedResult.expenses.first;
+      amount = first.amount;
+      type = first.type;
+      final cleanedDesc = first.description.trim();
+      final normDesc = normalizeSpanishText(cleanedDesc);
+      final isGeneric =
+          cleanedDesc.isEmpty ||
+          normDesc == 'otros' ||
+          normDesc == 'gasto' ||
+          normDesc == 'ingreso' ||
+          normDesc == 'otros ingresos';
+      description = isGeneric
+          ? (type == MovementType.income
+                ? 'Ingreso ${bank.displayName}'
+                : 'Envío ${bank.displayName}')
+          : cleanedDesc;
+      category = first.category;
+    } else {
+      amount = _extractCopAmount('\$$rawReply');
+      description = defaultType == MovementType.income
+          ? 'Ingreso ${bank.displayName}'
+          : 'Envío ${bank.displayName}';
+      category = ExpenseCategory.fallbackFor(defaultType);
+    }
+
+    if (amount == null || amount < 50) {
+      return BankParseResult.ignored(
+        bank: bank,
+        ignoreReason: 'No se entendió el monto en "$rawReply"',
+      );
+    }
+
+    final fingerprint =
+        notification.fingerprintOverride ??
+        'qr_${notification.timestamp.millisecondsSinceEpoch}_$amount';
 
     return BankParseResult.accepted(
       bank: bank,

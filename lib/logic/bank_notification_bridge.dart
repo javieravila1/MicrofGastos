@@ -75,6 +75,18 @@ class BankNotificationBridge {
     } catch (_) {}
   }
 
+  Future<bool> testQuickReplyPrompt() async {
+    if (!isSupported) return false;
+    try {
+      final shown = await _methodChannel.invokeMethod<bool>(
+        'testQuickReplyPrompt',
+      );
+      return shown ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> syncConfig({
     required bool enabled,
     required List<String> packages,
